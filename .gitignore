@@ -53,6 +53,8 @@ prisma/dev.db-journal
 /playwright-report/
 /test-results/
 /blob-report/
+/.vitest-tmp/
+/coverage/
 
 # editor
 .vscode/*
