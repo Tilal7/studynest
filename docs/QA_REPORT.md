@@ -14,14 +14,22 @@ automatically.
 
 Known Windows-specific hiccup, documented for future developers: npm's
 optional-dependency resolution occasionally fails to install the correct
-platform-specific native binary (`@rollup/rollup-win32-x64-msvc`, used by
-Vite/Vitest) — a known npm bug
+platform-specific native binary for Vite's bundler (seen as either
+`@rollup/rollup-win32-x64-msvc` or, after a Vite major-version bump,
+`@rolldown/binding-win32-x64-msvc`) — a known npm bug
 ([npm/cli#4828](https://github.com/npm/cli/issues/4828)), not a project
-misconfiguration. If `npm run test` fails with `Cannot find module
-@rollup/rollup-win32-x64-msvc`, run:
+misconfiguration. The same bug also causes lockfiles generated on
+Windows to omit other platforms' optional-dependency entries entirely,
+which is why CI (`.github/workflows/ci.yml`) uses `npm install` rather
+than `npm ci` — `npm install` resolves fresh for the runner's platform
+instead of requiring strict lockfile/package.json sync.
+
+If a local `npm run test` fails with `Cannot find module
+@rollup/rollup-<platform>` or `@rolldown/binding-<platform>`, install
+the matching version directly, e.g.:
 
 ```
-npm install @rollup/rollup-win32-x64-msvc@<version matching your installed rollup> --no-save
+npm install @rolldown/binding-win32-x64-msvc@<version matching your installed rolldown> --no-save
 ```
 
 ## 2. Environment configuration
@@ -96,16 +104,16 @@ Covered by `tests/integration/database-constraints.test.ts`, run against
 a freshly-migrated, disposable SQLite file (not the dev database) via
 Prisma Client:
 
-| Check | Result |
-|---|---|
-| Course referencing a non-existent instructor | **Rejected** (foreign key) |
-| Negative `priceCents` | **Rejected** (`CHECK`) |
-| `progress` outside 0–100 | **Rejected** (`CHECK`) |
-| Duplicate `(studentId, courseId)` enrolment | **Rejected** (unique constraint) |
-| Duplicate course `slug` | **Rejected** (unique constraint) |
-| Duplicate `(courseId, position)` lesson | **Rejected** (unique constraint) |
-| Deleting an instructor who still has courses | **Rejected** (`RESTRICT`) |
-| Deleting a course | Lessons and enrolments **cascade-deleted** |
+| Check                                        | Result                                     |
+| -------------------------------------------- | ------------------------------------------ |
+| Course referencing a non-existent instructor | **Rejected** (foreign key)                 |
+| Negative `priceCents`                        | **Rejected** (`CHECK`)                     |
+| `progress` outside 0–100                     | **Rejected** (`CHECK`)                     |
+| Duplicate `(studentId, courseId)` enrolment  | **Rejected** (unique constraint)           |
+| Duplicate course `slug`                      | **Rejected** (unique constraint)           |
+| Duplicate `(courseId, position)` lesson      | **Rejected** (unique constraint)           |
+| Deleting an instructor who still has courses | **Rejected** (`RESTRICT`)                  |
+| Deleting a course                            | Lessons and enrolments **cascade-deleted** |
 
 All 8 cases pass — see `docs/DATABASE.md` for the reasoning behind each
 constraint.
@@ -197,14 +205,14 @@ Running 12 tests using 4 workers
   12 passed (26.4s)
 ```
 
-| Test | Desktop Chrome | Mobile Safari (WebKit) |
-|---|---|---|
-| Renders seeded courses, zero console/page errors | ✅ | ✅ |
-| Category filter navigates correctly | ✅ | ✅ |
-| Empty state for a non-matching filter combo | ✅ | ✅ |
-| Mobile nav opens/closes via keyboard (Enter + button) | ✅ | ✅ |
-| No horizontal overflow at 375/768/1024/1440/1920px | ✅ | ✅ |
-| Usable with `prefers-reduced-motion: reduce` emulated | ✅ | ✅ |
+| Test                                                  | Desktop Chrome | Mobile Safari (WebKit) |
+| ----------------------------------------------------- | -------------- | ---------------------- |
+| Renders seeded courses, zero console/page errors      | ✅             | ✅                     |
+| Category filter navigates correctly                   | ✅             | ✅                     |
+| Empty state for a non-matching filter combo           | ✅             | ✅                     |
+| Mobile nav opens/closes via keyboard (Enter + button) | ✅             | ✅                     |
+| No horizontal overflow at 375/768/1024/1440/1920px    | ✅             | ✅                     |
+| Usable with `prefers-reduced-motion: reduce` emulated | ✅             | ✅                     |
 
 ## 11. Browser console errors / broken links / missing assets
 
@@ -220,16 +228,19 @@ the same build with no external requests.
 ```
 npm run lint
 ```
+
 Result: **Pass**, 0 errors, 0 warnings.
 
 ```
 npm run format:check
 ```
+
 Result: **Pass** — "All matched files use Prettier code style!"
 
 ```
 npm run typecheck
 ```
+
 Result: **Pass**, 0 errors (TypeScript strict mode).
 
 ## 13. Automated tests
@@ -237,6 +248,7 @@ Result: **Pass**, 0 errors (TypeScript strict mode).
 ```
 npm run test
 ```
+
 ```
 Test Files  4 passed (4)
      Tests  20 passed (20)
@@ -245,6 +257,7 @@ Test Files  4 passed (4)
 ```
 npm run test:e2e
 ```
+
 ```
 12 passed (26.4s)
 ```

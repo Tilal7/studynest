@@ -22,8 +22,14 @@ jobs:
           node-version: "24"
           cache: "npm"
 
+      # `npm ci` requires package-lock.json to list every optional
+      # platform-specific binary (rollup/rolldown native bindings).
+      # npm has a long-standing bug (npm/cli#4828) where lockfiles
+      # generated on Windows omit other platforms' optional deps -
+      # `npm install` resolves fresh instead of requiring strict sync,
+      # so it isn't affected by that gap. See docs/QA_REPORT.md.
       - name: Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: Lint
         run: npm run lint

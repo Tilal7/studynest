@@ -34,16 +34,16 @@ Not implemented yet — see [Day 1 scope and limitations](#day-1-scope-and-limit
 
 ## Technology stack
 
-| Layer | Choice |
-|---|---|
-| Framework | Next.js (App Router), React, TypeScript (strict) |
-| Styling | Tailwind CSS v4 |
-| Motion | `motion` (Framer Motion's successor package) |
-| Database | SQLite via Prisma ORM 7 (`@prisma/adapter-better-sqlite3`) |
-| Validation | Zod |
-| Password hashing | bcryptjs (reserved for Day 2 authentication) |
-| Testing | Vitest (unit/integration), Playwright (e2e) |
-| Tooling | ESLint, Prettier, GitHub Actions |
+| Layer            | Choice                                                     |
+| ---------------- | ---------------------------------------------------------- |
+| Framework        | Next.js (App Router), React, TypeScript (strict)           |
+| Styling          | Tailwind CSS v4                                            |
+| Motion           | `motion` (Framer Motion's successor package)               |
+| Database         | SQLite via Prisma ORM 7 (`@prisma/adapter-better-sqlite3`) |
+| Validation       | Zod                                                        |
+| Password hashing | bcryptjs (reserved for Day 2 authentication)               |
+| Testing          | Vitest (unit/integration), Playwright (e2e)                |
+| Tooling          | ESLint, Prettier, GitHub Actions                           |
 
 Full reasoning for each choice is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -71,9 +71,10 @@ Then open [http://localhost:3000](http://localhost:3000).
 script.
 
 > **Windows note:** if `npm run test` fails with `Cannot find module
-> @rollup/rollup-win32-x64-msvc`, this is a known npm optional-dependency
-> bug ([npm/cli#4828](https://github.com/npm/cli/issues/4828)), not a
-> project issue — see [`docs/QA_REPORT.md`](docs/QA_REPORT.md) §1 for the
+@rollup/rollup-<platform>` or `@rolldown/binding-<platform>`, this is a
+> known npm optional-dependency bug
+> ([npm/cli#4828](https://github.com/npm/cli/issues/4828)), not a project
+> issue — see [`docs/QA_REPORT.md`](docs/QA_REPORT.md) §1 for the
 > one-line fix.
 
 ## Environment configuration
@@ -113,10 +114,10 @@ npm run start   # run the production build
 
 Returns published courses. Optional query parameters:
 
-| Parameter | Values |
-|---|---|
+| Parameter  | Values                                  |
+| ---------- | --------------------------------------- |
 | `category` | `DEVELOPMENT`, `DESIGN`, `DATA_SCIENCE` |
-| `level` | `BEGINNER`, `INTERMEDIATE`, `ADVANCED` |
+| `level`    | `BEGINNER`, `INTERMEDIATE`, `ADVANCED`  |
 
 ```bash
 curl http://localhost:3000/api/courses
