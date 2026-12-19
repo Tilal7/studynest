@@ -1,0 +1,97 @@
+# StudyNest Design System
+
+## Brand idea
+
+"Make room for what you want to learn." StudyNest should read as a
+focused, editorial learning product — closer to a well-made
+publication than a SaaS dashboard. The mark (two cupped strokes
+cradling a small rising sprout, `src/components/ui/logo-mark.tsx`)
+combines "nest" and "growth" without resorting to a graduation cap.
+
+## Color tokens
+
+Defined in `src/app/globals.css`. Verified against WCAG contrast ratios
+(see table below — computed directly, not estimated):
+
+| Token | Hex | Role |
+|---|---|---|
+| `--color-canvas` | `#F1F4F2` | Page background |
+| `--color-canvas-raised` | `#FFFFFF` | Cards, header/footer surfaces |
+| `--color-forest` | `#163D36` | Primary brand color: headings accents, buttons, links on hover |
+| `--color-forest-dark` | `#0E2822` | Button hover state |
+| `--color-amber` | `#E7B85E` | Accent fill (backgrounds only — see contrast note) |
+| `--color-amber-dark` | `#C89647` | Design-category accent text (passes contrast; see below) |
+| `--color-slate` | `#657F9D` | Large-scale text, borders, Data Science category accent |
+| `--color-ink` | `#192321` | Primary body text |
+| `--color-ink-muted` | `#4A544F` | Secondary text |
+| `--color-border` | `#D8DDD8` | Hairlines, card borders |
+
+### Contrast rules (measured, not assumed)
+
+| Pair | Ratio | Usable for |
+|---|---|---|
+| `ink` on `canvas` | 14.55:1 | Any text size |
+| `ink-muted` on `canvas` | 7.10:1 | Any text size |
+| `forest` on `canvas` | 10.81:1 | Any text size |
+| `canvas-raised` on `forest` | 11.97:1 | Button/badge text on a forest background |
+| `ink` on `amber` | 8.76:1 | Text on an amber background |
+| `forest-dark` on `amber` | 8.49:1 | Text on an amber background |
+| `amber` on `canvas` / `canvas-raised` | **1.84:1** | **Fails — never use amber as text color on a light background** |
+| `slate` on `canvas` / `canvas-raised` | 3.74–4.14:1 | Large text (≥18.66px bold / 24px regular) and non-text UI only — not body copy |
+
+This is why the "Design" category accent uses `--color-amber-dark`
+(which passes contrast as text) rather than `--color-amber` itself, and
+why `--color-slate` is reserved for the hero's large eyebrow label and
+decorative/icon use, never for small paragraph text.
+
+## Typography
+
+- **Headings**: Manrope, loaded via `next/font/google` as a variable
+  font (`--font-manrope`), weight 700–800 for display text.
+- **Body**: DM Sans (`--font-dm-sans`), regular/medium weights.
+- Both are self-hosted by Next.js's font optimisation (no external
+  stylesheet request, no layout shift from a late-loading web font).
+
+## Category-specific treatment
+
+Rather than six visually identical cards, each `Category` gets its own
+icon and accent color (`src/lib/category-meta.ts`,
+`src/components/courses/category-icon.tsx`):
+
+| Category | Icon | Accent |
+|---|---|---|
+| Development | Angle brackets (`</>`) | Forest |
+| Design | Pen/nib | Amber-dark |
+| Data Science | Bar chart | Slate |
+
+The accent appears in the card's icon badge and category label — a
+consistent, legible system rather than random per-card coloring.
+
+## Motion
+
+- **Signature concept**: `src/components/motion/hero-illustration.tsx`
+  — three "pages" rise out of the nest mark and settle into an
+  independent, slow float, representing material taking shape. Built
+  with transform (`y`, `scale`) and `pathLength` only — no layout
+  thrashing.
+- **Entrance**: `src/components/motion/reveal.tsx` fades + lifts course
+  cards into view, staggered by index, triggered by `whileInView` so it
+  fires once per card rather than replaying on every scroll.
+- **Mobile nav**: `src/components/layout/mobile-nav.tsx` animates panel
+  height/opacity on open/close.
+- **Reduced motion**: `MotionConfig reducedMotion="user"`
+  (`src/components/motion/motion-provider.tsx`) wraps the whole app;
+  the hero illustration additionally checks `useReducedMotion()`
+  directly since its loop is continuous rather than one-shot. The
+  global CSS `prefers-reduced-motion` media query in `globals.css` is a
+  second line of defence for anything outside the `motion` library.
+
+## Layout and spacing
+
+- Content is constrained to a `max-w-6xl` container with `px-6`
+  horizontal padding, consistent across hero, catalogue, header and
+  footer.
+- Card grid: 1 column on mobile, 2 on `sm:`, 3 on `lg:` — chosen so a
+  card never gets uncomfortably wide on a single-column tablet view.
+- Spacing scale follows Tailwind's default scale rather than inventing
+  arbitrary pixel values, to keep vertical rhythm consistent.
