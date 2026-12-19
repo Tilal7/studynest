@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Disable Next.js's automatic AGENTS.md generation — StudyNest keeps
+  // its own developer documentation in docs/DEVELOPMENT.md instead.
+  agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

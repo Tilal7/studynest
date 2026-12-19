@@ -67,6 +67,7 @@ npm-debug.log*
 .claude/
 .cursor/
 CLAUDE.md
+AGENTS.md
 SESSION_STATE.md
 *.session.md
 .DS_Store
