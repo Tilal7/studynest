@@ -303,19 +303,123 @@ Result after the fixes: **Pass** — all steps green on
 
 ## 16. Known limitations and accepted risk
 
-- **`npm audit`**: one remaining **high**-severity advisory in `effect`
-  (a transitive dependency of `@prisma/config`, Prisma's own CLI
-  configuration loader — a ReDoS in a schema-compilation code path, not
-  reachable from any code this project runs). No fix is available on the
-  current stable Prisma release line without downgrading to the
-  pre-driver-adapter Prisma architecture, which `docs/ARCHITECTURE.md`
-  §11 explains was a deliberate choice. This is a dev/build-tool-chain
-  risk, not a risk in the deployed application, since `effect` never
-  ships in the Next.js production bundle. Two earlier **critical**
-  vitest-chain advisories (`tinypool`, `@vitest/mocker`) were fixed by
-  upgrading to Vitest 5.
+- **`npm audit`**: one remaining **high**-severity advisory,
+  [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+  (ReDoS in `effect`'s `Schema.TemplateLiteral` regex compiler).
+  Dependency chain: `prisma` (devDependency, the CLI) →
+  `@prisma/config` → `effect`. Re-verified after later dependency
+  changes in this review:
+  - `npm ls effect` shows it only under `prisma`, never under
+    `@prisma/client` or `@prisma/adapter-better-sqlite3` (the two
+    Prisma packages actually imported by application code).
+  - `effect` is not in `dependencies` — `prisma` itself is a
+    `devDependency`, used only for `generate`/`migrate`/`db:seed`.
+  - Grepping the production build output (`.next/server`) for `effect`
+    only turns up the Web Animations API's `Animation.effect` property
+    (`.effect.setKeyframes`, `.effect.getComputedTiming`) used by the
+    `motion` library — an unrelated, pre-existing browser API, not the
+    `effect` npm package. No `TemplateLiteral`/`effect-ts` signatures
+    appear in application code paths.
+  - The vulnerable code path (compiling an attacker-controlled template
+    literal schema) is only reachable from Prisma's own config-loading
+    code at CLI invocation time, with a schema this project authors and
+    controls — not from any request this application serves.
+  - **No fix available** on the current stable Prisma line: `npm audit
+fix --force` would downgrade to `prisma@6.12.0`, reverting the
+    driver-adapter architecture `docs/ARCHITECTURE.md` §11 documents as
+    a deliberate choice. Downgrading to remove a dev-tool-only, not
+    network-reachable advisory would trade a real architectural
+    regression for no actual risk reduction — not a proportionate fix.
+    Two earlier **critical** vitest-chain advisories (`tinypool`,
+    `@vitest/mocker`) were fixed by upgrading to Vitest 5.
 - **No authentication yet.** By design — see `docs/ARCHITECTURE.md` §12
   for what's already in place for Day 2.
-- **CI workflow is configured but not yet run on GitHub** until this
-  repository is pushed (see handover notes for the actual run status
-  once pushed).
+
+## 17. Hydration mismatch investigation (follow-up review)
+
+A manual testing session reported a React hydration mismatch with a
+diff containing `bis_skin_checked="1"`, `bis_register="..."`, and
+`__processed_...="true"` attributes, alongside course price
+differences. Investigated as follows:
+
+1. **Reproduced in a clean Playwright Chromium context** (no
+   extensions — Playwright's default `chromium.launch()` loads none)
+   against both the dev server and the production build
+   (`next build && next start`), with console/page-error listeners
+   attached from page load. Result: **zero console messages, zero
+   page errors**, repeated across 3 separate runs, the homepage, a
+   filtered route (`/?category=DESIGN`), and an iPhone 13 viewport
+   emulation.
+2. **Checked currency-formatting determinism.** `formatPriceCents`
+   (`src/lib/money.ts`) calls `Intl.NumberFormat("en-US", ...)` with
+   an explicit, hard-coded locale — not the host's default locale —
+   so server and client always compute the identical string
+   regardless of OS/browser locale settings. Rendered prices were
+   verified identical and correct across every run
+   (`$49.00, $59.00, $39.00, $69.00, $54.00, $64.00`, matching the
+   seeded `priceCents` values exactly).
+3. **Searched for other non-determinism.** Grepped `src/` for
+   `Math.random`, `new Date()`, `Date.now()`, and `toLocaleString` —
+   none found outside test files. No invalid HTML nesting was
+   introduced by this review (component structure unchanged).
+4. **Checked for the literal injected attributes.** Grepped full page
+   HTML for `bis_skin_checked`, `bis_register`, `__processed_` after
+   render — **not present** in any clean-context run.
+
+**Conclusion: the reported mismatch was exclusively caused by a
+browser extension** (the `bis_skin_checked`/`bis_register` and
+`__processed_...="true"` attribute patterns are widely-documented
+signatures of security/ad-blocking browser extensions that mutate the
+live DOM between server-rendered HTML and React's hydration pass — not
+anything this application's code writes or could write). This is not
+an application defect. Per the review brief's explicit instruction not
+to paper over extension interference, **no code was changed** for this
+finding — no `suppressHydrationWarning`, no disabling of
+server-side rendering, no defensive rewrites of already-deterministic
+code. The existing Playwright assertion that the console/page-error
+array is empty on every run (`tests/e2e/homepage.spec.ts`, "renders
+seeded courses from the database") already serves as a standing
+regression check: a genuine hydration mismatch would surface there as
+a non-empty error array, in a real browser, on every CI run.
+
+**To work around it locally:** test in an incognito/guest browser
+window, or temporarily disable browser extensions, when manually
+QA-ing against `localhost:3000`.
+
+## 18. Final regression cycle (follow-up review)
+
+Re-ran the complete verification sequence after the Phase 1–2
+corrections (README/PowerShell instructions, audit re-verification,
+`vitest.config.mts` rename to resolve a benign CJS/ESM config-loader
+warning — see below):
+
+| Check                                              | Result                                    |
+| -------------------------------------------------- | ----------------------------------------- |
+| ESLint                                             | **Pass** — 0 errors, 0 warnings           |
+| Prettier                                           | **Pass**                                  |
+| `tsc --noEmit` (after `next typegen`)              | **Pass**                                  |
+| Vitest (unit + integration)                        | **Pass** — 20/20                          |
+| Fresh migration + seed (×2, idempotency)           | **Pass** — identical counts               |
+| Production build                                   | **Pass** — `/` and `/api/courses` dynamic |
+| Playwright e2e (Desktop Chrome + Mobile Safari)    | **Pass** — 12/12                          |
+| `GET /api/courses` — no `passwordHash` in response | **Pass**                                  |
+| Category filter (`?category=DATA_SCIENCE`)         | **Pass** — correct 2-course subset        |
+| **Clean-room clone verification**                  | **Pass** — see below                      |
+
+**Clean-room verification:** cloned `https://github.com/Tilal7/studynest`
+fresh into an isolated directory (no shared `node_modules`, `.env`, or
+`dev.db`) and followed the README's documented commands exactly:
+`npm install` → `cp .env.example .env` → `npm run db:migrate:deploy` →
+`npm run db:seed` → `npm run build` → `npm run start`. Migration
+applied cleanly, seed produced the same 8/6/27/16 counts, the
+production build succeeded, and `curl localhost:3000/api/courses`
+returned all 6 seeded courses with the correct instructor names. The
+clone was deleted after verification.
+
+**Change note:** `vitest.config.ts` was renamed to `vitest.config.mts`
+to resolve a Vite warning about loading ESM syntax as CommonJS — a
+one-line, non-functional rename (no dependency changes, no behavior
+change), not a response to any test failure.
+
+No previously-passing test was removed, weakened, or had its
+assertions loosened during this review.

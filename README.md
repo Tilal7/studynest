@@ -55,11 +55,25 @@ Full reasoning for each choice is in
 
 ## Installation
 
+**macOS / Linux / Git Bash (bash):**
+
 ```bash
-git clone <this-repository-url>
+git clone https://github.com/Tilal7/studynest.git
 cd studynest
 npm install
 cp .env.example .env
+npm run db:migrate:deploy
+npm run db:seed
+npm run dev
+```
+
+**Windows (PowerShell):**
+
+```powershell
+git clone https://github.com/Tilal7/studynest.git
+Set-Location studynest
+npm install
+Copy-Item .env.example .env
 npm run db:migrate:deploy
 npm run db:seed
 npm run dev
@@ -71,11 +85,11 @@ Then open [http://localhost:3000](http://localhost:3000).
 script.
 
 > **Windows note:** if `npm run test` fails with `Cannot find module
-@rollup/rollup-<platform>` or `@rolldown/binding-<platform>`, this is a
-> known npm optional-dependency bug
-> ([npm/cli#4828](https://github.com/npm/cli/issues/4828)), not a project
-> issue — see [`docs/QA_REPORT.md`](docs/QA_REPORT.md) §1 for the
-> one-line fix.
+@rollup/rollup-<platform>` or `@rolldown/binding-<platform>`, this is
+> a known npm optional-dependency bug
+> ([npm/cli#4828](https://github.com/npm/cli/issues/4828)), not a
+> project issue — see [`docs/QA_REPORT.md`](docs/QA_REPORT.md) §1 for
+> the one-line fix.
 
 ## Environment configuration
 

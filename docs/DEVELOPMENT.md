@@ -15,8 +15,18 @@ editor or AI assistant.
 ## Getting started
 
 ```bash
+# bash (macOS/Linux/Git Bash)
 npm install
 cp .env.example .env
+npm run db:migrate:deploy
+npm run db:seed
+npm run dev
+```
+
+```powershell
+# PowerShell (Windows)
+npm install
+Copy-Item .env.example .env
 npm run db:migrate:deploy
 npm run db:seed
 npm run dev
