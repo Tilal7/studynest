@@ -281,7 +281,27 @@ Route (app)
 `/` and `/api/courses` are correctly dynamic (fresh database read per
 request); `/icon.svg` and the 404 page are static, as expected.
 
-## 15. Known limitations and accepted risk
+## 15. Continuous integration (clean-room verification)
+
+`.github/workflows/ci.yml` runs the full sequence above — install,
+lint, format check, type generation + type check, migration, seed,
+unit/integration tests, production build, and Playwright e2e tests
+across Desktop Chrome and Mobile Safari — on a fresh `ubuntu-latest`
+GitHub Actions runner with no local state, caches, or manual setup.
+
+First push surfaced two real environment-dependent bugs that a
+same-machine test can't: `npm ci` failed because the Windows-generated
+lockfile omitted other platforms' optional native-binary entries (see
+§1), and `tsc` failed on a fresh checkout because `.next/types/`
+(Next.js's ambient `PageProps`/`LayoutProps` types) didn't exist yet.
+Both were root-caused and fixed (`npm install` instead of `npm ci`;
+an explicit `next typegen` step before type checking) rather than
+worked around.
+
+Result after the fixes: **Pass** — all steps green on
+`ubuntu-latest`, run id `50510512592`.
+
+## 16. Known limitations and accepted risk
 
 - **`npm audit`**: one remaining **high**-severity advisory in `effect`
   (a transitive dependency of `@prisma/config`, Prisma's own CLI
