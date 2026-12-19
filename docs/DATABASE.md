@@ -1,0 +1,215 @@
+# StudyNest Database Design
+
+Schema source: [`prisma/schema.prisma`](../prisma/schema.prisma).
+Migration: [`prisma/migrations/20261219151932_init/migration.sql`](../prisma/migrations/20261219151932_init/migration.sql).
+
+## Entity-relationship diagram
+
+```mermaid
+erDiagram
+    USER ||--o{ COURSE : "teaches (instructor)"
+    USER ||--o{ ENROLLMENT : "enrols as (student)"
+    COURSE ||--o{ LESSON : "contains"
+    COURSE ||--o{ ENROLLMENT : "has"
+
+    USER {
+        string id PK
+        string name
+        string email UK
+        string passwordHash
+        enum role
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    COURSE {
+        string id PK
+        string title
+        string slug UK
+        string description
+        enum category
+        enum level
+        int priceCents
+        string instructorId FK
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    LESSON {
+        string id PK
+        string title
+        string content
+        string videoUrl "nullable"
+        int position
+        string courseId FK
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    ENROLLMENT {
+        string id PK
+        string studentId FK
+        string courseId FK
+        datetime enrolledAt
+        int progress
+        datetime updatedAt
+    }
+```
+
+## Relationships and cardinality
+
+- **User (instructor) → Course**: one-to-many. One `User` with role
+  `INSTRUCTOR` teaches zero or more `Course`s. `Course.instructorId` is
+  required — every course must have exactly one instructor.
+- **Course → Lesson**: one-to-many. A `Lesson` always belongs to exactly
+  one `Course` (`courseId` is required, not nullable).
+- **User (student) ↔ Course, via Enrollment**: many-to-many, resolved
+  through the `Enrollment` join table, which also carries the
+  per-enrolment `progress` percentage and `enrolledAt` timestamp —
+  attributes that belong to the relationship itself, not to either side.
+
+## Primary keys
+
+All four models use a `String` primary key with `@default(cuid())`
+rather than an auto-incrementing integer. Reasoning: course/user
+identifiers are exposed in API responses and (eventually) URLs; CUIDs
+avoid leaking a sequential record count and don't collide across
+environments the way reset auto-increment counters can during repeated
+seeding.
+
+## Unique constraints
+
+| Constraint | Column(s) | Why |
+|---|---|---|
+| `users_email_key` | `User.email` | One account per email address. Email is normalised (trimmed + lower-cased) in the application layer before every write and lookup — see "Known ORM/database limitations" below for why this isn't enforced as a case-insensitive constraint at the SQLite level. |
+| `courses_slug_key` | `Course.slug` | Slugs are used for canonical course URLs; two courses can't share one. |
+| `lessons_courseId_position_key` | `Lesson.(courseId, position)` | Prevents two lessons in the *same* course from claiming the same position, while allowing position `1` to exist independently in every other course. |
+| `enrollments_studentId_courseId_key` | `Enrollment.(studentId, courseId)` | A student can enrol in a given course at most once — re-enrolling should update the existing row's progress, not create a second one. |
+
+## Indexes
+
+| Index | Column(s) | Reasoning |
+|---|---|---|
+| `courses_instructorId_idx` | `Course.instructorId` | Supports "all courses by this instructor" without a full table scan. Not already covered by a unique index. |
+| `courses_category_idx` | `Course.category` | The homepage catalogue filters/groups by category (three categories across six courses today, but the index pays for itself as soon as the catalogue grows past a handful of rows). |
+| `courses_level_idx` | `Course.level` | Supports level-based filtering for the same reason. |
+| `enrollments_courseId_idx` | `Enrollment.courseId` | The composite unique index on `(studentId, courseId)` has `studentId` as its leading column, so it cannot efficiently serve "all enrolments for this course" lookups (e.g. computing a course's enrolment count) — this index covers that access pattern explicitly. |
+
+**Indexes deliberately *not* added**, to avoid redundancy explicitly
+called out in the brief:
+
+- No separate index on `Lesson.courseId` — the composite unique index
+  `(courseId, position)` already has `courseId` as its leading column,
+  so "all lessons for this course, in order" is served by that index
+  directly.
+- No separate index on `Enrollment.studentId` — same reasoning as above,
+  the composite unique index's leading column already serves "all
+  enrolments for this student."
+- No separate index on `User.email` or `Course.slug` beyond their unique
+  constraints — a unique constraint *is* an index; adding another one
+  would duplicate it.
+
+## Required vs optional fields
+
+Every field is required (`NOT NULL`) except `Lesson.videoUrl`, which is
+genuinely optional — a lesson can be text/content-only with no attached
+video.
+
+## Money representation
+
+`Course.priceCents` is an `Int` storing **USD minor units (cents)**,
+e.g. `4999` = $49.99. Integer minor units avoid the rounding and
+equality-comparison problems that come from storing currency as a
+floating-point `Float`/`Double`. There is a single currency (USD) for
+Day 1; a multi-currency future would add a `currency` column rather than
+changing this representation.
+
+## Progress representation
+
+`Enrollment.progress` is an `Int` from `0` to `100` inclusive,
+representing a whole-number percentage. A `CHECK` constraint (below)
+enforces the range at the database level.
+
+## Deletion and update behaviour
+
+| Relation | On delete | Reasoning |
+|---|---|---|
+| `Course.instructor → User` | `RESTRICT` | Deleting an instructor who still has courses would either orphan those courses or silently delete them; `RESTRICT` forces an explicit decision (reassign or delete the courses first) instead of a surprising cascade. |
+| `Lesson.course → Course` | `CASCADE` | A lesson has no meaning outside its course — deleting the course should delete its lessons. |
+| `Enrollment.student → User` | `CASCADE` | An enrolment record is meaningless without the student it belongs to. |
+| `Enrollment.course → Course` | `CASCADE` | Same reasoning: an enrolment can't outlive the course it enrols into. |
+
+All foreign keys use `ON UPDATE CASCADE` (Prisma's default), which only
+matters if a primary key value itself were ever changed — not expected
+for CUID primary keys, but harmless to leave in place.
+
+## Known ORM / database limitations and how they're addressed
+
+These are cases where Prisma's schema language or SQLite's type system
+cannot express a constraint directly, so it is enforced elsewhere —
+documented here rather than silently worked around:
+
+1. **Role integrity is not enforced by foreign keys.**
+   `Course.instructorId` references `User.id`, but nothing in a foreign
+   key constraint says that user must have `role = INSTRUCTOR` — the FK
+   is satisfied by *any* existing user row, student or admin included.
+   Same for `Enrollment.studentId` and `role = STUDENT`. **Addressed at
+   the service layer**: `src/server/services/course-service.ts` and the
+   enrolment-creation path validate the referenced user's role before
+   writing, and the seed script only ever links instructors to courses
+   and students to enrolments.
+2. **Prisma enums on SQLite are plain `TEXT` columns**, not a native
+   enum type (unlike PostgreSQL, where Prisma generates a real `ENUM`).
+   SQLite would otherwise happily accept `role = 'NOT_A_ROLE'`.
+   **Addressed with hand-added `CHECK` constraints** in the migration
+   SQL (`users_role_check`, `courses_category_check`,
+   `courses_level_check`) restricting each column to its enum's exact
+   values — Prisma's schema language doesn't expose a way to generate
+   these automatically for SQLite, so they were added by editing the
+   generated migration file (see "Verification" below for proof they
+   work).
+3. **No native `CHECK` support in `schema.prisma` itself.** Non-negative
+   price, 0–100 progress, and non-negative lesson position are business
+   rules that SQLite's SQL dialect supports via `CHECK`, but Prisma's
+   schema language has no attribute for it. **Addressed the same way**:
+   `courses_priceCents_check`, `enrollments_progress_check`, and
+   `lessons_position_check` were added directly to the migration SQL.
+   Zod schemas in the service layer provide a second, earlier line of
+   defence so invalid writes are rejected with a clear validation error
+   before they ever reach the database.
+4. **Case-insensitive email uniqueness.** SQLite's default `UNIQUE`
+   constraint on a `TEXT` column is case-sensitive, so `a@x.com` and
+   `A@x.com` would be treated as different values. Rather than relying
+   on a `COLLATE NOCASE` index (which would make the behaviour depend on
+   a SQLite-specific feature not guaranteed to carry over cleanly to
+   PostgreSQL), **email is normalised (trimmed, lower-cased) in the
+   application layer** before every write and lookup, so the existing
+   case-sensitive unique constraint is sufficient in practice.
+
+## Verification performed
+
+All of the following were tested directly against the migrated SQLite
+database (see `docs/QA_REPORT.md` for the exact commands and output):
+
+- Inserting a course with a non-existent `instructorId` → rejected
+  (foreign key constraint).
+- Inserting a course with a negative `priceCents` → rejected (`CHECK`).
+- Inserting a course with an invalid `category` value → rejected
+  (`CHECK`).
+- Inserting an enrolment with `progress = 150` → rejected (`CHECK`).
+- Inserting a second enrolment for the same `(studentId, courseId)` pair
+  → rejected (unique constraint).
+- Inserting a second course with an already-used `slug` → rejected
+  (unique constraint).
+- Inserting a second lesson at an already-used `(courseId, position)` →
+  rejected (unique constraint).
+- Deleting a `User` who still teaches a `Course` → rejected (`RESTRICT`).
+- Deleting a `Course` → its `Lesson`s and `Enrollment`s are removed
+  automatically (`CASCADE`), verified by row counts before/after.
+
+## Seed data summary
+
+See `docs/QA_REPORT.md` for the actual record counts produced by the
+most recent `npm run db:seed` run. Target shape (per the brief):
+2 instructors, 6 students, 6 courses across 3 categories, 3–5 lessons
+per course, 10+ enrolments with varied progress.
