@@ -37,6 +37,12 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      # tsc needs Next.js's generated PageProps/LayoutProps ambient types
+      # (.next/types/), which only exist after a build or dev run -
+      # `next typegen` creates them without a full build.
+      - name: Generate Next.js route types
+        run: npx next typegen
+
       - name: Type check
         run: npm run typecheck
 
