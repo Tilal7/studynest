@@ -19,7 +19,7 @@ export function HeroIllustration() {
 
   return (
     <svg
-      viewBox="0 0 320 320"
+      viewBox="70 60 200 200"
       className="h-full w-full"
       role="img"
       aria-label="Illustration of pages rising from a nest, representing growing knowledge"

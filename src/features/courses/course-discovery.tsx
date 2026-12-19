@@ -4,7 +4,9 @@ import { CourseCatalogue } from "@/components/courses/course-catalogue";
 import { getPublishedCourses } from "@/server/services/course-service";
 import type { CourseFilters } from "@/types/course";
 
-function readFilters(searchParams: Record<string, string | string[] | undefined>): CourseFilters {
+function readFilters(
+  searchParams: Record<string, string | string[] | undefined>,
+): CourseFilters {
   const categoryRaw = searchParams.category;
   const levelRaw = searchParams.level;
 

@@ -32,27 +32,4 @@ export const courseRepository = {
       },
     });
   },
-
-  async findBySlug(slug: string) {
-    return prisma.course.findUnique({
-      where: { slug },
-      select: {
-        id: true,
-        title: true,
-        slug: true,
-        description: true,
-        category: true,
-        level: true,
-        priceCents: true,
-        createdAt: true,
-        instructor: {
-          select: { name: true },
-        },
-        lessons: {
-          orderBy: { position: "asc" },
-          select: { id: true, title: true, position: true, videoUrl: true },
-        },
-      },
-    });
-  },
 };

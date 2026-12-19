@@ -11,9 +11,15 @@ export function CourseCatalogue({
   filters: CourseFilters;
 }) {
   return (
-    <section aria-labelledby="catalogue-heading" className="mx-auto max-w-6xl px-6 py-16">
+    <section
+      aria-labelledby="catalogue-heading"
+      className="mx-auto max-w-6xl px-6 pb-16 pt-4 sm:pt-6"
+    >
       <div className="mb-8 flex flex-col gap-4">
-        <h2 id="catalogue-heading" className="font-heading text-2xl font-bold text-ink sm:text-3xl">
+        <h2
+          id="catalogue-heading"
+          className="font-heading text-2xl font-bold text-ink sm:text-3xl"
+        >
           Browse the catalogue
         </h2>
         <CourseFilterBar filters={filters} />

@@ -79,23 +79,23 @@ seeding.
 
 ## Unique constraints
 
-| Constraint | Column(s) | Why |
-|---|---|---|
-| `users_email_key` | `User.email` | One account per email address. Email is normalised (trimmed + lower-cased) in the application layer before every write and lookup — see "Known ORM/database limitations" below for why this isn't enforced as a case-insensitive constraint at the SQLite level. |
-| `courses_slug_key` | `Course.slug` | Slugs are used for canonical course URLs; two courses can't share one. |
-| `lessons_courseId_position_key` | `Lesson.(courseId, position)` | Prevents two lessons in the *same* course from claiming the same position, while allowing position `1` to exist independently in every other course. |
-| `enrollments_studentId_courseId_key` | `Enrollment.(studentId, courseId)` | A student can enrol in a given course at most once — re-enrolling should update the existing row's progress, not create a second one. |
+| Constraint                           | Column(s)                          | Why                                                                                                                                                                                                                                                              |
+| ------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users_email_key`                    | `User.email`                       | One account per email address. Email is normalised (trimmed + lower-cased) in the application layer before every write and lookup — see "Known ORM/database limitations" below for why this isn't enforced as a case-insensitive constraint at the SQLite level. |
+| `courses_slug_key`                   | `Course.slug`                      | Slugs are used for canonical course URLs; two courses can't share one.                                                                                                                                                                                           |
+| `lessons_courseId_position_key`      | `Lesson.(courseId, position)`      | Prevents two lessons in the _same_ course from claiming the same position, while allowing position `1` to exist independently in every other course.                                                                                                             |
+| `enrollments_studentId_courseId_key` | `Enrollment.(studentId, courseId)` | A student can enrol in a given course at most once — re-enrolling should update the existing row's progress, not create a second one.                                                                                                                            |
 
 ## Indexes
 
-| Index | Column(s) | Reasoning |
-|---|---|---|
-| `courses_instructorId_idx` | `Course.instructorId` | Supports "all courses by this instructor" without a full table scan. Not already covered by a unique index. |
-| `courses_category_idx` | `Course.category` | The homepage catalogue filters/groups by category (three categories across six courses today, but the index pays for itself as soon as the catalogue grows past a handful of rows). |
-| `courses_level_idx` | `Course.level` | Supports level-based filtering for the same reason. |
+| Index                      | Column(s)             | Reasoning                                                                                                                                                                                                                                                            |
+| -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `courses_instructorId_idx` | `Course.instructorId` | Supports "all courses by this instructor" without a full table scan. Not already covered by a unique index.                                                                                                                                                          |
+| `courses_category_idx`     | `Course.category`     | The homepage catalogue filters/groups by category (three categories across six courses today, but the index pays for itself as soon as the catalogue grows past a handful of rows).                                                                                  |
+| `courses_level_idx`        | `Course.level`        | Supports level-based filtering for the same reason.                                                                                                                                                                                                                  |
 | `enrollments_courseId_idx` | `Enrollment.courseId` | The composite unique index on `(studentId, courseId)` has `studentId` as its leading column, so it cannot efficiently serve "all enrolments for this course" lookups (e.g. computing a course's enrolment count) — this index covers that access pattern explicitly. |
 
-**Indexes deliberately *not* added**, to avoid redundancy explicitly
+**Indexes deliberately _not_ added**, to avoid redundancy explicitly
 called out in the brief:
 
 - No separate index on `Lesson.courseId` — the composite unique index
@@ -106,7 +106,7 @@ called out in the brief:
   the composite unique index's leading column already serves "all
   enrolments for this student."
 - No separate index on `User.email` or `Course.slug` beyond their unique
-  constraints — a unique constraint *is* an index; adding another one
+  constraints — a unique constraint _is_ an index; adding another one
   would duplicate it.
 
 ## Required vs optional fields
@@ -132,12 +132,12 @@ enforces the range at the database level.
 
 ## Deletion and update behaviour
 
-| Relation | On delete | Reasoning |
-|---|---|---|
-| `Course.instructor → User` | `RESTRICT` | Deleting an instructor who still has courses would either orphan those courses or silently delete them; `RESTRICT` forces an explicit decision (reassign or delete the courses first) instead of a surprising cascade. |
-| `Lesson.course → Course` | `CASCADE` | A lesson has no meaning outside its course — deleting the course should delete its lessons. |
-| `Enrollment.student → User` | `CASCADE` | An enrolment record is meaningless without the student it belongs to. |
-| `Enrollment.course → Course` | `CASCADE` | Same reasoning: an enrolment can't outlive the course it enrols into. |
+| Relation                     | On delete  | Reasoning                                                                                                                                                                                                              |
+| ---------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Course.instructor → User`   | `RESTRICT` | Deleting an instructor who still has courses would either orphan those courses or silently delete them; `RESTRICT` forces an explicit decision (reassign or delete the courses first) instead of a surprising cascade. |
+| `Lesson.course → Course`     | `CASCADE`  | A lesson has no meaning outside its course — deleting the course should delete its lessons.                                                                                                                            |
+| `Enrollment.student → User`  | `CASCADE`  | An enrolment record is meaningless without the student it belongs to.                                                                                                                                                  |
+| `Enrollment.course → Course` | `CASCADE`  | Same reasoning: an enrolment can't outlive the course it enrols into.                                                                                                                                                  |
 
 All foreign keys use `ON UPDATE CASCADE` (Prisma's default), which only
 matters if a primary key value itself were ever changed — not expected
@@ -152,7 +152,7 @@ documented here rather than silently worked around:
 1. **Role integrity is not enforced by foreign keys.**
    `Course.instructorId` references `User.id`, but nothing in a foreign
    key constraint says that user must have `role = INSTRUCTOR` — the FK
-   is satisfied by *any* existing user row, student or admin included.
+   is satisfied by _any_ existing user row, student or admin included.
    Same for `Enrollment.studentId` and `role = STUDENT`. **Addressed at
    the service layer**: `src/server/services/course-service.ts` and the
    enrolment-creation path validate the referenced user's role before

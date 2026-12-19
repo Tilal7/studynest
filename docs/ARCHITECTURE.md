@@ -18,11 +18,11 @@ management or marketing.
 Three roles are modelled in the database today, though only one is
 exercised by the UI on Day 1:
 
-| Role | Day 1 | Future |
-|---|---|---|
-| `STUDENT` | Seed data only | Registers, enrols, tracks progress |
+| Role         | Day 1          | Future                                 |
+| ------------ | -------------- | -------------------------------------- |
+| `STUDENT`    | Seed data only | Registers, enrols, tracks progress     |
 | `INSTRUCTOR` | Seed data only | Authenticates, manages courses/lessons |
-| `ADMIN` | Seed data only | Platform oversight |
+| `ADMIN`      | Seed data only | Platform oversight                     |
 
 The public homepage is anonymous and read-only: it lists courses sourced
 from the database. No login, enrolment or payment flow exists yet, and
@@ -30,19 +30,19 @@ none is faked — see §12 for what Day 2 adds on top of this schema.
 
 ## 3. Technology stack and justification
 
-| Choice | Reason |
-|---|---|
-| **Next.js (App Router) + React** | Server Components let the homepage query the database directly on the server with no client-side fetch waterfall, while still allowing isolated client components for motion/interaction. One framework covers routing, the API route, and rendering. |
-| **TypeScript (strict)** | Course/lesson/enrolment shapes cross several boundaries (DB → service → API → UI); strict types catch mismatches at compile time rather than in production. |
-| **Tailwind CSS v4** | Utility classes keep the design system (tokens, spacing, type scale) colocated with markup instead of drifting across separate stylesheet files, and v4's CSS-based `@theme` config maps cleanly onto the brand tokens in `docs/DESIGN_SYSTEM.md`. |
-| **Prisma ORM 7** | Typed query client generated from a single schema file, plus a real migration history — directly satisfies the Day 1 requirement for reproducible migrations rather than ad-hoc SQL. Prisma 7 moved SQLite connections to driver adapters (see §11 trade-offs). |
-| **SQLite (`better-sqlite3` adapter)** | Zero external services for an evaluator to configure — `npm install && npm run db:migrate:deploy && npm run db:seed` is enough. A single committed schema with standard SQL types keeps the Postgres migration path (§13) mechanical. |
-| **Zod** | Validates shapes Prisma's type system can't enforce at the database layer — e.g. rejecting a negative price or an out-of-range progress value before it reaches a service function, and validating API query parameters. |
-| **bcryptjs** | Pure-JS password hashing with no native build step, needed because the `User` model stores `passwordHash` now even though no registration flow writes to it until Day 2. Chosen over native `bcrypt` so `npm install` doesn't require a C++ toolchain. |
-| **Vitest** | Fast, Jest-compatible unit/integration runner that shares Vite's config and transform pipeline with the rest of the toolchain. |
-| **Playwright** | Real-browser acceptance tests for the homepage (desktop + mobile viewports, keyboard navigation, console-error checks) — something a unit test runner can't exercise. |
-| **ESLint + Prettier** | `eslint-config-next` catches framework-specific mistakes (e.g. using `<img>` instead of `next/image`); Prettier removes formatting bikeshedding from code review. |
-| **motion** (Framer Motion's successor package) | Declarative, transform/opacity-based animation with built-in `prefers-reduced-motion` support, used sparingly for the hero and course-card entrance (see §14 of the brief / `docs/DESIGN_SYSTEM.md`). |
+| Choice                                         | Reason                                                                                                                                                                                                                                                          |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Next.js (App Router) + React**               | Server Components let the homepage query the database directly on the server with no client-side fetch waterfall, while still allowing isolated client components for motion/interaction. One framework covers routing, the API route, and rendering.           |
+| **TypeScript (strict)**                        | Course/lesson/enrolment shapes cross several boundaries (DB → service → API → UI); strict types catch mismatches at compile time rather than in production.                                                                                                     |
+| **Tailwind CSS v4**                            | Utility classes keep the design system (tokens, spacing, type scale) colocated with markup instead of drifting across separate stylesheet files, and v4's CSS-based `@theme` config maps cleanly onto the brand tokens in `docs/DESIGN_SYSTEM.md`.              |
+| **Prisma ORM 7**                               | Typed query client generated from a single schema file, plus a real migration history — directly satisfies the Day 1 requirement for reproducible migrations rather than ad-hoc SQL. Prisma 7 moved SQLite connections to driver adapters (see §11 trade-offs). |
+| **SQLite (`better-sqlite3` adapter)**          | Zero external services for an evaluator to configure — `npm install && npm run db:migrate:deploy && npm run db:seed` is enough. A single committed schema with standard SQL types keeps the Postgres migration path (§13) mechanical.                           |
+| **Zod**                                        | Validates shapes Prisma's type system can't enforce at the database layer — e.g. rejecting a negative price or an out-of-range progress value before it reaches a service function, and validating API query parameters.                                        |
+| **bcryptjs**                                   | Pure-JS password hashing with no native build step, needed because the `User` model stores `passwordHash` now even though no registration flow writes to it until Day 2. Chosen over native `bcrypt` so `npm install` doesn't require a C++ toolchain.          |
+| **Vitest**                                     | Fast, Jest-compatible unit/integration runner that shares Vite's config and transform pipeline with the rest of the toolchain.                                                                                                                                  |
+| **Playwright**                                 | Real-browser acceptance tests for the homepage (desktop + mobile viewports, keyboard navigation, console-error checks) — something a unit test runner can't exercise.                                                                                           |
+| **ESLint + Prettier**                          | `eslint-config-next` catches framework-specific mistakes (e.g. using `<img>` instead of `next/image`); Prettier removes formatting bikeshedding from code review.                                                                                               |
+| **motion** (Framer Motion's successor package) | Declarative, transform/opacity-based animation with built-in `prefers-reduced-motion` support, used sparingly for the hero and course-card entrance (see §14 of the brief / `docs/DESIGN_SYSTEM.md`).                                                           |
 
 No Docker, external database account, or microservice is required — the
 brief explicitly asks evaluator setup to stay simple, and a modular
@@ -137,7 +137,7 @@ student to one course with a progress percentage.
   is excluded at the Prisma `select` level, not filtered out after the
   fact — so a future field added to `User` doesn't leak by default.
 - **Role integrity beyond foreign keys**: a foreign key only guarantees
-  `Course.instructorId` points at *some* existing `User` row, not that
+  `Course.instructorId` points at _some_ existing `User` row, not that
   the row has role `INSTRUCTOR`. Role checks happen in the service layer
   before any write (see `docs/DATABASE.md` §"Known ORM limitations").
 - **Input validation**: Zod schemas validate any externally-supplied

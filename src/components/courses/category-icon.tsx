@@ -1,6 +1,12 @@
 import type { Category } from "@prisma/client";
 
-export function CategoryIcon({ category, className }: { category: Category; className?: string }) {
+export function CategoryIcon({
+  category,
+  className,
+}: {
+  category: Category;
+  className?: string;
+}) {
   switch (category) {
     case "DEVELOPMENT":
       return (

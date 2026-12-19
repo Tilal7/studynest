@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { Category, Level, PrismaClient, Role } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 /**
  * Exercises getPublishedCourses() against a real database to prove the

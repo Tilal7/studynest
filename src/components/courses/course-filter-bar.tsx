@@ -40,31 +40,52 @@ function Pill({
 
 export function CourseFilterBar({ filters }: { filters: CourseFilters }) {
   return (
-    <div className="flex flex-col gap-3" id="catalogue">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by category">
-        <Pill href={buildHref(filters, { category: undefined })} active={!filters.category}>
-          All categories
-        </Pill>
-        {Object.values(Category).map((category) => (
+    <div className="flex flex-col gap-4" id="catalogue">
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+          Category
+        </span>
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Filter by category"
+        >
           <Pill
-            key={category}
-            href={buildHref(filters, { category })}
-            active={filters.category === category}
+            href={buildHref(filters, { category: undefined })}
+            active={!filters.category}
           >
-            {categoryMeta[category].label}
+            All categories
           </Pill>
-        ))}
+          {Object.values(Category).map((category) => (
+            <Pill
+              key={category}
+              href={buildHref(filters, { category })}
+              active={filters.category === category}
+            >
+              {categoryMeta[category].label}
+            </Pill>
+          ))}
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by level">
-        <Pill href={buildHref(filters, { level: undefined })} active={!filters.level}>
-          All levels
-        </Pill>
-        {Object.values(Level).map((level) => (
-          <Pill key={level} href={buildHref(filters, { level })} active={filters.level === level}>
-            {levelLabel[level]}
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+          Level
+        </span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by level">
+          <Pill href={buildHref(filters, { level: undefined })} active={!filters.level}>
+            All levels
           </Pill>
-        ))}
+          {Object.values(Level).map((level) => (
+            <Pill
+              key={level}
+              href={buildHref(filters, { level })}
+              active={filters.level === level}
+            >
+              {levelLabel[level]}
+            </Pill>
+          ))}
+        </div>
       </div>
     </div>
   );

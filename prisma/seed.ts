@@ -267,22 +267,86 @@ const courses: CourseSeed[] = [
 ];
 
 const enrollments: EnrollmentSeed[] = [
-  { studentEmail: "olivia.bennett@example.com", courseSlug: "modern-javascript-foundations", progress: 80 },
-  { studentEmail: "olivia.bennett@example.com", courseSlug: "python-for-data-analysis", progress: 20 },
-  { studentEmail: "olivia.bennett@example.com", courseSlug: "designing-better-user-experiences", progress: 40 },
-  { studentEmail: "daniel.okafor@example.com", courseSlug: "modern-javascript-foundations", progress: 100 },
-  { studentEmail: "daniel.okafor@example.com", courseSlug: "building-responsive-interfaces", progress: 45 },
-  { studentEmail: "daniel.okafor@example.com", courseSlug: "understanding-data-through-visualisation", progress: 15 },
-  { studentEmail: "priya.nair@example.com", courseSlug: "the-principles-of-visual-design", progress: 60 },
-  { studentEmail: "priya.nair@example.com", courseSlug: "designing-better-user-experiences", progress: 10 },
-  { studentEmail: "priya.nair@example.com", courseSlug: "python-for-data-analysis", progress: 70 },
-  { studentEmail: "lucas.meyer@example.com", courseSlug: "building-responsive-interfaces", progress: 30 },
-  { studentEmail: "lucas.meyer@example.com", courseSlug: "python-for-data-analysis", progress: 75 },
-  { studentEmail: "lucas.meyer@example.com", courseSlug: "the-principles-of-visual-design", progress: 100 },
-  { studentEmail: "sofia.castellano@example.com", courseSlug: "designing-better-user-experiences", progress: 90 },
-  { studentEmail: "sofia.castellano@example.com", courseSlug: "understanding-data-through-visualisation", progress: 5 },
-  { studentEmail: "ethan.walsh@example.com", courseSlug: "understanding-data-through-visualisation", progress: 50 },
-  { studentEmail: "ethan.walsh@example.com", courseSlug: "the-principles-of-visual-design", progress: 0 },
+  {
+    studentEmail: "olivia.bennett@example.com",
+    courseSlug: "modern-javascript-foundations",
+    progress: 80,
+  },
+  {
+    studentEmail: "olivia.bennett@example.com",
+    courseSlug: "python-for-data-analysis",
+    progress: 20,
+  },
+  {
+    studentEmail: "olivia.bennett@example.com",
+    courseSlug: "designing-better-user-experiences",
+    progress: 40,
+  },
+  {
+    studentEmail: "daniel.okafor@example.com",
+    courseSlug: "modern-javascript-foundations",
+    progress: 100,
+  },
+  {
+    studentEmail: "daniel.okafor@example.com",
+    courseSlug: "building-responsive-interfaces",
+    progress: 45,
+  },
+  {
+    studentEmail: "daniel.okafor@example.com",
+    courseSlug: "understanding-data-through-visualisation",
+    progress: 15,
+  },
+  {
+    studentEmail: "priya.nair@example.com",
+    courseSlug: "the-principles-of-visual-design",
+    progress: 60,
+  },
+  {
+    studentEmail: "priya.nair@example.com",
+    courseSlug: "designing-better-user-experiences",
+    progress: 10,
+  },
+  {
+    studentEmail: "priya.nair@example.com",
+    courseSlug: "python-for-data-analysis",
+    progress: 70,
+  },
+  {
+    studentEmail: "lucas.meyer@example.com",
+    courseSlug: "building-responsive-interfaces",
+    progress: 30,
+  },
+  {
+    studentEmail: "lucas.meyer@example.com",
+    courseSlug: "python-for-data-analysis",
+    progress: 75,
+  },
+  {
+    studentEmail: "lucas.meyer@example.com",
+    courseSlug: "the-principles-of-visual-design",
+    progress: 100,
+  },
+  {
+    studentEmail: "sofia.castellano@example.com",
+    courseSlug: "designing-better-user-experiences",
+    progress: 90,
+  },
+  {
+    studentEmail: "sofia.castellano@example.com",
+    courseSlug: "understanding-data-through-visualisation",
+    progress: 5,
+  },
+  {
+    studentEmail: "ethan.walsh@example.com",
+    courseSlug: "understanding-data-through-visualisation",
+    progress: 50,
+  },
+  {
+    studentEmail: "ethan.walsh@example.com",
+    courseSlug: "the-principles-of-visual-design",
+    progress: 0,
+  },
 ];
 
 async function main() {

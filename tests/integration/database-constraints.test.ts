@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { Category, Level, PrismaClient, Role } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 /**
  * Exercises the constraints documented in docs/DATABASE.md against a real,
@@ -41,7 +45,12 @@ describe("database constraints", () => {
 
   it("rejects a negative price", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor A", email: "constraints-a@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor A",
+        email: "constraints-a@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     await expect(
       prisma.course.create({
@@ -60,10 +69,20 @@ describe("database constraints", () => {
 
   it("rejects progress outside the 0-100 range", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor B", email: "constraints-b@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor B",
+        email: "constraints-b@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     const student = await prisma.user.create({
-      data: { name: "Student A", email: "constraints-student-a@example.com", passwordHash: "x", role: Role.STUDENT },
+      data: {
+        name: "Student A",
+        email: "constraints-student-a@example.com",
+        passwordHash: "x",
+        role: Role.STUDENT,
+      },
     });
     const course = await prisma.course.create({
       data: {
@@ -86,10 +105,20 @@ describe("database constraints", () => {
 
   it("rejects a duplicate enrollment for the same student and course", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor C", email: "constraints-c@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor C",
+        email: "constraints-c@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     const student = await prisma.user.create({
-      data: { name: "Student B", email: "constraints-student-b@example.com", passwordHash: "x", role: Role.STUDENT },
+      data: {
+        name: "Student B",
+        email: "constraints-student-b@example.com",
+        passwordHash: "x",
+        role: Role.STUDENT,
+      },
     });
     const course = await prisma.course.create({
       data: {
@@ -116,7 +145,12 @@ describe("database constraints", () => {
 
   it("rejects a duplicate course slug", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor D", email: "constraints-d@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor D",
+        email: "constraints-d@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     await prisma.course.create({
       data: {
@@ -147,7 +181,12 @@ describe("database constraints", () => {
 
   it("rejects a duplicate lesson position within the same course", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor E", email: "constraints-e@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor E",
+        email: "constraints-e@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     const course = await prisma.course.create({
       data: {
@@ -173,7 +212,12 @@ describe("database constraints", () => {
 
   it("restricts deleting an instructor who still has courses", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor F", email: "constraints-f@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor F",
+        email: "constraints-f@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     await prisma.course.create({
       data: {
@@ -192,10 +236,20 @@ describe("database constraints", () => {
 
   it("cascades: deleting a course removes its lessons and enrollments", async () => {
     const instructor = await prisma.user.create({
-      data: { name: "Instructor G", email: "constraints-g@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Instructor G",
+        email: "constraints-g@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     const student = await prisma.user.create({
-      data: { name: "Student C", email: "constraints-student-c@example.com", passwordHash: "x", role: Role.STUDENT },
+      data: {
+        name: "Student C",
+        email: "constraints-student-c@example.com",
+        passwordHash: "x",
+        role: Role.STUDENT,
+      },
     });
     const course = await prisma.course.create({
       data: {

@@ -7,7 +7,7 @@ export function CourseCard({ course }: { course: CourseSummary }) {
   const meta = categoryMeta[course.category];
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-border bg-canvas-raised shadow-sm transition-shadow hover:shadow-md">
+    <article className="flex h-full flex-col rounded-xl border border-border bg-canvas-raised shadow-sm">
       <div className="flex items-center gap-3 border-b border-border px-5 py-4">
         <span
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
