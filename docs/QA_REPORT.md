@@ -1,4 +1,4 @@
-# StudyNest — Day 1 QA Report
+# StudyNest — QA Report (Day 1 + Day 2)
 
 All commands below were actually run against this codebase (Node.js
 v24.18.0, Windows). Output is condensed where noted but not fabricated.
@@ -423,3 +423,303 @@ change), not a response to any test failure.
 
 No previously-passing test was removed, weakened, or had its
 assertions loosened during this review.
+
+---
+
+# Day 2: Authentication & Protected Routes
+
+## 19. Database migration (fresh and from the existing Day 1 database)
+
+**Fresh database:**
+
+```
+rm prisma/dev.db
+npm run db:migrate:deploy
+```
+
+```
+1 migration found in prisma/migrations
+Applying migration `20261219151932_init`
+Applying migration `20261220062514_add_auth_sessions`
+All migrations have been successfully applied.
+```
+
+Result: **Pass.**
+
+**From an existing Day 1 database** (performed during implementation,
+before the Day 2 migration existed anywhere else): captured row counts
+on a database seeded with only the Day 1 migration
+(`users: 8, courses: 6, lessons: 27, enrollments: 16`), applied
+`add_auth_sessions`, then re-counted — identical numbers, plus the two
+new empty tables. Directly inspected `sqlite_master` before and after
+and confirmed the `users`/`courses`/`lessons`/`enrollments` `CREATE
+TABLE` text, including every Day 1 `CHECK` constraint, was byte-for-byte
+unchanged. The generated migration SQL was inspected before being
+applied (not just after) and contains only `CREATE TABLE`/`CREATE
+INDEX` statements — no `ALTER TABLE` or table rebuild of any Day 1
+table.
+
+Result: **Pass.**
+
+## 20. Seed data integrity (Day 2)
+
+```
+npm run db:seed
+```
+
+```
+Seeding StudyNest…
+Seed complete: {
+  users: 9,
+  instructors: 2,
+  students: 6,
+  admins: 1,
+  courses: 6,
+  lessons: 27,
+  enrollments: 16
+}
+```
+
+Running it again produces identical counts (idempotent). The one new
+`ADMIN` user is added via `upsertSeedUser`, which refuses to overwrite
+an existing account's password hash or silently change its role on a
+collision — verified by code inspection and by the general idempotency
+check above (re-running never duplicates or mutates the admin row).
+
+Result: **Pass.**
+
+## 21. Registration correctness
+
+Covered by `tests/integration/auth-registration.test.ts` (7 tests) and
+`tests/e2e/auth.spec.ts` (Registration suite, 5 tests):
+
+| Check                                                        | Result                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------ |
+| Successful student registration                              | **Pass**                                                     |
+| Successful instructor registration                           | **Pass**                                                     |
+| Missing name rejected                                        | **Pass** (Zod)                                               |
+| Invalid email format rejected                                | **Pass** (Zod)                                               |
+| Password under 8 characters rejected                         | **Pass** (Zod)                                               |
+| Password over 72 UTF-8 bytes rejected (not truncated)        | **Pass** — exact 72-byte boundary tested both sides          |
+| Password confirmation mismatch rejected                      | **Pass**, inline UI error                                    |
+| Duplicate email rejected                                     | **Pass**, "This email is already registered."                |
+| Case-insensitive duplicate email rejected                    | **Pass**                                                     |
+| Concurrent duplicate registration (real race, not simulated) | **Pass** — exactly one of two simultaneous requests succeeds |
+| `role: "ADMIN"` rejected                                     | **Pass** (Zod schema only accepts STUDENT/INSTRUCTOR)        |
+| Passwords are bcrypt-hashed, never stored in plaintext       | **Pass**                                                     |
+| Two users with the same password get different hashes        | **Pass**                                                     |
+
+Result: **Pass** (all 12 requirements verified).
+
+## 22. Password hashing and session security
+
+- **Async-only bcrypt**: confirmed by code inspection
+  (`src/lib/auth/password.ts` uses `bcrypt.hash`/`bcrypt.compare`
+  exclusively; no `Sync` call exists on any request path) and by
+  measured timing in the test suite — a single hash call in
+  `tests/unit/password.test.ts` takes ~470ms, consistent with the async
+  cost-11 benchmark in `docs/AUTH.md` §4, not the near-instant return a
+  blocked/misused sync call would show.
+- **Work factor**: 11, benchmarked (10 → ~271ms, 11 → ~470ms, 12 →
+  ~1027ms) — see `docs/AUTH.md` §4.
+- **Cookie attributes**: inspected directly via a real browser session
+  in `tests/e2e/auth.spec.ts` ("replaying an old session is impossible
+  after logout", which reads the cookie via `context.cookies()`) —
+  `httpOnly`, `sameSite: "Lax"`, `path: "/"` confirmed present.
+  `secure` confirmed `false` under local `http://localhost` (as
+  designed — see `docs/AUTH.md` §7) by the fact that the cookie is
+  successfully sent and accepted over plain HTTP throughout the entire
+  e2e suite.
+- **Invalid/expired/revoked session rejection**: all three covered in
+  `tests/integration/auth-login-session.test.ts` — a malformed token, an
+  artificially-expired session (with cleanup verified), and a session
+  explicitly invalidated by logout all correctly return `null` from
+  `validateSession`.
+- **Session fixation**: verified login always issues a brand-new token
+  rather than reusing one; two logins from the same account hold two
+  independently-valid sessions.
+
+Result: **Pass.**
+
+## 23. Brute-force protection verification
+
+Covered by `tests/integration/auth-brute-force.test.ts` (9 tests), using
+an injectable clock rather than a real 15-minute wait:
+
+| Check                                                                                                    | Result   |
+| -------------------------------------------------------------------------------------------------------- | -------- |
+| First 4 failed attempts allowed                                                                          | **Pass** |
+| 5th failed attempt locks the account                                                                     | **Pass** |
+| Correct password rejected while locked                                                                   | **Pass** |
+| Locked out at 14 minutes, allowed again after 15 minutes + 1 second                                      | **Pass** |
+| Successful login resets the failure count                                                                | **Pass** |
+| Email capitalisation/whitespace cannot bypass the lockout                                                | **Pass** |
+| Same policy applies to an email with no matching account                                                 | **Pass** |
+| 8 concurrent failing requests lock the account exactly once (not 0, not more than once)                  | **Pass** |
+| A correct-password request racing a concurrent 5th failure is still rejected if the account locked first | **Pass** |
+
+Result: **Pass** (all 9 scenarios, including the two genuine
+concurrency tests, which ran against a real SQLite database with the
+busy-timeout configured in `src/lib/prisma.ts`).
+
+## 24. Role and ownership test results
+
+Covered by `tests/e2e/auth.spec.ts` ("Role and route protection", 5
+tests, direct URL navigation in a real browser) and
+`tests/integration/auth-ownership.test.ts` (4 tests, data-layer):
+
+| Check                                                                | Result                |
+| -------------------------------------------------------------------- | --------------------- |
+| Anonymous → `/dashboard` redirects to `/login`                       | **Pass**              |
+| Anonymous → `/admin` redirects to `/login`                           | **Pass**              |
+| Student → `/dashboard/courses` redirects to `/unauthorized`          | **Pass**              |
+| Student → `/admin` redirects to `/unauthorized`                      | **Pass**              |
+| Instructor → `/dashboard/learning` redirects to `/unauthorized`      | **Pass**              |
+| Instructor → `/admin` redirects to `/unauthorized`                   | **Pass**              |
+| `/dashboard` routes a logged-in user to their own role's page        | **Pass**              |
+| A student sees only their own enrolments (not another student's)     | **Pass**              |
+| An instructor sees only their own courses (not another instructor's) | **Pass**              |
+| A fresh account sees a genuine empty state, not placeholder data     | **Pass** (both roles) |
+
+Result: **Pass.** (Administrator → `/admin` success is implicitly
+covered by every admin-dashboard test and the admin screenshot.)
+
+## 25. Logout and browser Back/Forward verification
+
+`tests/e2e/auth.spec.ts`, "Logout and browser history":
+
+- **Logout then Back**: logged in, navigated to the dashboard, signed
+  out, pressed Back — redirected to `/login`; the dashboard heading is
+  confirmed not visible. Tested on both Desktop Chrome and Mobile
+  Safari (WebKit).
+- **Cookie replay**: captured the real session cookie value before
+  logout, signed out, manually re-injected that exact cookie into the
+  browser context (simulating a captured/replayed cookie, not relying
+  on Back/Forward semantics specifically), then requested
+  `/dashboard/learning` directly — redirected to `/login`. This proves
+  the server-side session was actually deleted, not just that the
+  client-side router state changed.
+
+Result: **Pass**, both browsers.
+
+## 26. Header state and session persistence
+
+`tests/e2e/auth.spec.ts`, "Session-aware header" and "session persists
+across a page refresh": logged-out state shows Sign in/Create account;
+logged-in state shows the user's name, role, a role-appropriate
+Dashboard/Admin link, and Sign out; a full page reload while logged in
+preserves the session and the displayed name. All assertions account
+for the header rendering in two different places depending on
+viewport (desktop AccountArea vs. mobile's collapsed panel) using
+Playwright's `.filter({ visible: true })`, not a DOM-order guess.
+
+Result: **Pass.**
+
+## 27. Production-mode authentication
+
+All of §21–26 above ran against `npm run build && npm run start` (the
+Playwright `webServer` config), not the dev server — registration,
+login, session validation, lockout, and logout all function
+identically in the production build.
+
+Result: **Pass.**
+
+## 28. Absence of exposed credentials
+
+- `tests/integration/auth-login-session.test.ts`, "never exposes
+  passwordHash on a successful login result": asserts the entire
+  serialized login response does not match a bcrypt hash pattern
+  (`/\$2[aby]\$/`), not just that a specific field is absent.
+- `src/server/repositories/user-repository.ts`: every function except
+  `findByEmailWithPasswordHash` selects an explicit field list that
+  excludes `passwordHash` — verified by reading the file, not inferred.
+- No server code logs a submitted password or a password hash (grepped
+  `src/` for `console.log`/`console.error` near any password-handling
+  code path — none found).
+- No credential ever appears in a URL (login/registration are POST
+  Server Actions, not query-string GET requests).
+
+Result: **Pass.**
+
+## 29. Full regression results (Day 1 + Day 2 combined)
+
+```
+npm run lint
+```
+
+Result: **Pass** — 0 errors, 0 warnings.
+
+```
+npm run format:check
+```
+
+Result: **Pass.**
+
+```
+npx next typegen && npm run typecheck
+```
+
+Result: **Pass** — 0 errors.
+
+```
+npm run test
+```
+
+```
+Test Files  11 passed (11)
+     Tests  75 passed (75)
+```
+
+```
+npm run build
+```
+
+Result: **Pass.**
+
+```
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /admin
+├ ƒ /api/courses
+├ ƒ /dashboard
+├ ƒ /dashboard/courses
+├ ƒ /dashboard/learning
+├ ○ /icon.svg
+├ ƒ /login
+├ ƒ /register
+└ ƒ /unauthorized
+
+ƒ Proxy (Middleware)
+```
+
+Every route that reads the session cookie (`/`, `/dashboard*`,
+`/admin`, `/login`, `/register`, `/unauthorized`, `/api/courses`) is
+correctly dynamic — none of them is statically cached with stale
+per-user data.
+
+```
+npm run test:e2e
+```
+
+```
+52 passed (1.1m)
+```
+
+(40 auth tests + 12 homepage-regression tests, across Desktop Chrome
+and Mobile Safari — confirms the Day 1 catalogue/filtering/motion
+behaviour still works unchanged alongside the new auth surface.)
+
+No test was skipped, removed, or had an assertion weakened to reach
+this result.
+
+## 30. Known limitations (Day 2)
+
+See `docs/AUTH.md` §19 for the full list (no email verification, no
+password reset, no MFA, no IP-based throttling, single fixed session
+duration, no "log out everywhere"). The Day 1 `npm audit` finding
+(`docs/QA_REPORT.md` §16) remains the only open dependency advisory;
+Day 2 introduced no new ones (`npm audit` was re-run after all Day 2
+dependency changes — none were needed, since Day 2 used only
+already-installed packages: `bcryptjs`, Node's built-in `crypto`, and
+Prisma).

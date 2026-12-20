@@ -12,7 +12,6 @@ describe("brute-force login lockout", () => {
   let checkClient: PrismaClient;
   let authenticateUser: (typeof import("@/server/services/auth-service"))["authenticateUser"];
   let registerUser: (typeof import("@/server/services/auth-service"))["registerUser"];
-  let loginAttemptRepo: typeof import("@/server/repositories/login-attempt-repository");
   let registerSchema: (typeof import("@/lib/auth/schemas"))["registerSchema"];
   let loginSchema: (typeof import("@/lib/auth/schemas"))["loginSchema"];
 
@@ -26,7 +25,6 @@ describe("brute-force login lockout", () => {
 
     checkClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
     ({ registerUser, authenticateUser } = await import("@/server/services/auth-service"));
-    loginAttemptRepo = await import("@/server/repositories/login-attempt-repository");
     ({ registerSchema, loginSchema } = await import("@/lib/auth/schemas"));
 
     await registerUser(
