@@ -3,12 +3,19 @@
  * sprout. Combines "nest" and "growth" into one shape rather than a stock
  * graduation cap or book icon.
  */
-export function LogoMark({ className }: { className?: string }) {
+export function LogoMark({
+  className,
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   return (
     <svg
       viewBox="0 0 64 64"
       fill="none"
       className={className}
+      style={style}
       role="img"
       aria-label="StudyNest"
     >

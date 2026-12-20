@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
+import { logoutAction } from "@/server/auth/logout-action";
+import { dashboardPathForRole } from "@/lib/auth/dashboard-path";
+import type { SafeUser } from "@/types/user";
 
 const links = [
   { href: "/", label: "All courses" },
@@ -11,7 +14,7 @@ const links = [
   { href: "/?category=DATA_SCIENCE", label: "Data Science" },
 ];
 
-export function MobileNav() {
+export function MobileNav({ user }: { user: SafeUser | null }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -67,6 +70,49 @@ export function MobileNav() {
                 </li>
               ))}
             </ul>
+
+            <div className="border-t border-border px-6 py-4">
+              {user ? (
+                <div className="flex flex-col gap-3">
+                  <div className="leading-tight">
+                    <p className="font-semibold text-ink">{user.name}</p>
+                    <p className="text-sm text-ink-muted">{user.role === "ADMIN" ? "Administrator" : user.role === "INSTRUCTOR" ? "Instructor" : "Student"}</p>
+                  </div>
+                  <Link
+                    href={user.role === "ADMIN" ? "/admin" : dashboardPathForRole(user.role)}
+                    onClick={() => setOpen(false)}
+                    className="rounded-lg bg-forest px-4 py-2.5 text-center font-semibold text-canvas-raised transition-colors hover:bg-forest-dark"
+                  >
+                    {user.role === "ADMIN" ? "Admin" : "Dashboard"}
+                  </Link>
+                  <form action={logoutAction}>
+                    <button
+                      type="submit"
+                      className="w-full rounded-lg border border-border px-4 py-2.5 font-medium text-ink-muted transition-colors hover:border-forest hover:text-forest"
+                    >
+                      Sign out
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <Link
+                    href="/login"
+                    onClick={() => setOpen(false)}
+                    className="rounded-lg border border-border px-4 py-2.5 text-center font-medium text-ink transition-colors hover:border-forest hover:text-forest"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    href="/register"
+                    onClick={() => setOpen(false)}
+                    className="rounded-lg bg-forest px-4 py-2.5 text-center font-semibold text-canvas-raised transition-colors hover:bg-forest-dark"
+                  >
+                    Create account
+                  </Link>
+                </div>
+              )}
+            </div>
           </motion.nav>
         )}
       </AnimatePresence>

@@ -11,6 +11,11 @@
   --color-ink: #192321;
   --color-ink-muted: #4a544f;
   --color-border: #d8ddd8;
+  /* Error text/borders: 7.10:1 on canvas, 7.87:1 on white - AAA for
+     normal text. A muted brick red chosen to sit with forest/amber
+     rather than a stock saturated red. */
+  --color-error: #9b2422;
+  --color-error-soft: #fbeceb;
 }
 
 @theme inline {
@@ -24,6 +29,8 @@
   --color-ink: var(--color-ink);
   --color-ink-muted: var(--color-ink-muted);
   --color-border: var(--color-border);
+  --color-error: var(--color-error);
+  --color-error-soft: var(--color-error-soft);
 
   --font-heading: var(--font-manrope);
   --font-body: var(--font-dm-sans);
