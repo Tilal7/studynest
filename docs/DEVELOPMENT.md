@@ -74,6 +74,25 @@ npm run dev
   a fallback array of fake courses "just in case" the database call
   fails, don't — render an explicit error or empty state instead (see
   `docs/ARCHITECTURE.md` §9).
+- **Every protected page checks its own authorization.** Call
+  `requireUser()`/`requireRole()` (`src/server/auth/current-user.ts`)
+  directly inside the page component — don't rely on a shared layout or
+  on `proxy.ts` to be the only check. See `docs/AUTH.md` §10 for why.
+- **Ownership-scoped service functions take the user id as a required
+  parameter**, sourced only from the verified session — never a route
+  param, query string, or form field. `getEnrollmentsForStudent` and
+  `getCoursesForInstructor` are the pattern to follow for any new
+  "this user's own X" query.
+- **bcrypt is always async** (`hash`/`compare`, never
+  `hashSync`/`compareSync`) on any request path — see `docs/AUTH.md` §4
+  for why a sync call would stall the whole server process.
+- **One shared `normalizeEmail()`.** Every place that compares or
+  stores an email — registration, login, login-attempt tracking, the
+  seed script — imports the same function from
+  `src/lib/auth/normalize-email.ts`. Don't reimplement
+  `.trim().toLowerCase()` locally; three slightly-different
+  implementations is how a lockout or uniqueness check silently stops
+  matching.
 
 ## Design system
 
@@ -99,9 +118,22 @@ npm run build          # production build
   invalid progress, etc.) to prove they're actually enforced, not just
   described.
 - E2E tests (`tests/e2e/`) drive a real browser against the dev build.
+  Playwright is bounded to 4 workers (`playwright.config.ts`) because
+  registration/login perform real, deliberately-not-weakened async
+  bcrypt work — uncapped concurrency against the single server process
+  under test queues badly enough to read as flaky timeouts. Each auth
+  e2e test registers its own uniquely-emailed account rather than
+  sharing a login, since the Desktop Chrome and Mobile Safari projects
+  run in parallel against the same database.
+- **Time-dependent logic takes an explicit, injectable `now: Date`
+  parameter** (default `new Date()`) rather than calling `new Date()`
+  internally — see `src/server/repositories/login-attempt-repository.ts`
+  and its tests for the pattern. This is how the 15-minute lockout
+  expiry is tested without an actual 15-minute wait.
 
 New business logic should come with a unit or integration test in the
-same pull request, not as a follow-up.
+same pull request, not as a follow-up. See `docs/AUTH.md` for the full
+authentication design and the security properties each test verifies.
 
 ## Database workflow
 

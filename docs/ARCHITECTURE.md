@@ -4,29 +4,31 @@
 
 StudyNest is a digital learning platform where students discover courses,
 track progress through structured lessons, and instructors publish
-curricula for others to follow. Day 1 focuses on the foundation: a
-relational schema that models students, instructors, courses and lessons,
-and a database-driven homepage that proves the stack is wired correctly
-end to end. There is no authentication, payment or dashboard yet — those
-are deliberately out of scope until the architecture that supports them
-(see §12) is in place. The guiding idea, "make room for what you want to
-learn," shapes the homepage around discovery rather than account
-management or marketing.
+curricula for others to follow. Day 1 built the foundation: a relational
+schema for students, instructors, courses and lessons, and a
+database-driven homepage. Day 2 adds real authentication — registration,
+login, logout, database-backed sessions, brute-force protection, and
+role-protected dashboards for each role. Course creation/editing
+(Day 3) is still out of scope and nothing fakes it. The guiding idea,
+"make room for what you want to learn," still shapes the public
+homepage around discovery rather than account management or marketing —
+authentication is additive, not a redesign of that experience.
 
 ## 2. Product scope and user roles
 
-Three roles are modelled in the database today, though only one is
-exercised by the UI on Day 1:
+All three roles are now exercised by real, logged-in-user functionality,
+not just seed data:
 
-| Role         | Day 1          | Future                                 |
-| ------------ | -------------- | -------------------------------------- |
-| `STUDENT`    | Seed data only | Registers, enrols, tracks progress     |
-| `INSTRUCTOR` | Seed data only | Authenticates, manages courses/lessons |
-| `ADMIN`      | Seed data only | Platform oversight                     |
+| Role         | Implemented (Day 1 + 2)                                                                | Future (Day 3+)                         |
+| ------------ | -------------------------------------------------------------------------------------- | --------------------------------------- |
+| `STUDENT`    | Register, log in/out, view own enrolments + progress at `/dashboard/learning`          | Enrol in courses, mark lesson progress  |
+| `INSTRUCTOR` | Register, log in/out, view own courses at `/dashboard/courses`                         | Create/edit/publish courses and lessons |
+| `ADMIN`      | Log in/out (seeded only — not publicly registrable), view platform summary at `/admin` | Account/content moderation              |
 
-The public homepage is anonymous and read-only: it lists courses sourced
-from the database. No login, enrolment or payment flow exists yet, and
-none is faked — see §12 for what Day 2 adds on top of this schema.
+The public homepage remains anonymous and read-only for browsing the
+catalogue. Registration, login, and the dashboards are the new
+authenticated surface — see `docs/AUTH.md` for the complete design, and
+§12 below for what's deliberately still out of scope.
 
 ## 3. Technology stack and justification
 
@@ -38,7 +40,7 @@ none is faked — see §12 for what Day 2 adds on top of this schema.
 | **Prisma ORM 7**                               | Typed query client generated from a single schema file, plus a real migration history — directly satisfies the Day 1 requirement for reproducible migrations rather than ad-hoc SQL. Prisma 7 moved SQLite connections to driver adapters (see §11 trade-offs). |
 | **SQLite (`better-sqlite3` adapter)**          | Zero external services for an evaluator to configure — `npm install && npm run db:migrate:deploy && npm run db:seed` is enough. A single committed schema with standard SQL types keeps the Postgres migration path (§13) mechanical.                           |
 | **Zod**                                        | Validates shapes Prisma's type system can't enforce at the database layer — e.g. rejecting a negative price or an out-of-range progress value before it reaches a service function, and validating API query parameters.                                        |
-| **bcryptjs**                                   | Pure-JS password hashing with no native build step, needed because the `User` model stores `passwordHash` now even though no registration flow writes to it until Day 2. Chosen over native `bcrypt` so `npm install` doesn't require a C++ toolchain.          |
+| **bcryptjs**                                   | Pure-JS password hashing with no native build step, so `npm install` doesn't require a C++ toolchain. Used async-only (never `hashSync`/`compareSync`) on every request path — see `docs/AUTH.md` §4 for why that matters for a pure-JS implementation.         |
 | **Vitest**                                     | Fast, Jest-compatible unit/integration runner that shares Vite's config and transform pipeline with the rest of the toolchain.                                                                                                                                  |
 | **Playwright**                                 | Real-browser acceptance tests for the homepage (desktop + mobile viewports, keyboard navigation, console-error checks) — something a unit test runner can't exercise.                                                                                           |
 | **ESLint + Prettier**                          | `eslint-config-next` catches framework-specific mistakes (e.g. using `<img>` instead of `next/image`); Prettier removes formatting bikeshedding from code review.                                                                                               |
@@ -52,7 +54,7 @@ monolith is the right size for a 12-week internship project.
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] -->|"GET /"| Page["Server Component\nsrc/app/page.tsx"]
+    Browser["Browser"] -->|"GET /"| Page["Server Component\nsrc/app/(site)/page.tsx"]
     Browser -->|"GET /api/courses"| Route["Route Handler\nsrc/app/api/courses/route.ts"]
     Page --> Service["Course Service\nsrc/server/services/course-service.ts"]
     Route --> Service
@@ -65,85 +67,142 @@ Both the server-rendered homepage and the public JSON API call the same
 service function — there is exactly one code path that knows how to read
 courses from the database, so the two surfaces can never drift apart (see
 §7 and §11.1 for why the homepage doesn't fetch its own API over HTTP).
+The equivalent diagram for authentication/session traffic is in
+`docs/AUTH.md` §2.
 
 ## 5. Folder organisation
 
 ```
 src/
-├── app/                  # Routes (App Router): pages + API route handlers
+├── app/
+│   ├── (site)/           # Homepage, dashboards, admin, unauthorized - share SiteHeader/Footer
+│   │   ├── admin/
+│   │   ├── dashboard/    # /dashboard (role router), /dashboard/learning, /dashboard/courses
+│   │   ├── unauthorized/
+│   │   └── page.tsx      # Homepage (Server Component)
 │   ├── api/courses/      # GET /api/courses
-│   ├── layout.tsx
-│   └── page.tsx          # Homepage (Server Component)
+│   ├── login/            # page.tsx + actions.ts (Server Action) + form-state.ts
+│   ├── register/         # page.tsx + actions.ts (Server Action) + form-state.ts
+│   └── layout.tsx        # Root HTML shell - fonts, MotionProvider (no header/footer here)
 ├── components/
-│   ├── layout/           # Nav, footer, page chrome
+│   ├── auth/             # Login/register forms, field primitives, bfcache guard
+│   ├── dashboard/        # DashboardShell, ProgressBar
+│   ├── layout/           # Nav, footer, session-aware AccountArea
 │   ├── courses/          # Course card, catalogue grid, filter controls
 │   ├── motion/           # Reusable motion primitives (reveal, stagger)
 │   └── ui/               # Generic, content-agnostic primitives (badge, button)
 ├── features/
 │   └── courses/          # Feature-level composition: wires components + data together
-├── lib/                  # Cross-cutting utilities (Prisma client, formatting, cn())
+├── lib/
+│   ├── auth/             # normalizeEmail, password, session-token, cookies, Zod schemas
+│   └── ...                 # Prisma client, formatting, cn()
 ├── server/
+│   ├── auth/             # getCurrentUser/requireUser/requireRole, logoutAction
 │   ├── repositories/     # Direct Prisma queries, one file per model
 │   └── services/         # Business rules + validation on top of repositories
 ├── types/                # Shared TypeScript types/DTOs used across layers
-└── styles/               # Design tokens (if not fully covered by globals.css)
+└── proxy.ts              # Cache headers + non-authoritative redirect (Next.js 16's renamed middleware.ts)
 ```
 
 Presentation (`components`, `features`) never imports Prisma directly;
 it only calls `server/services`, which is the sole caller of
 `server/repositories`. This keeps database access server-side (required
-since SQLite file access cannot happen in the browser) and gives Day 2 a
-single seam to add authorization checks without touching components.
+since SQLite file access cannot happen in the browser). Day 2 added
+`server/auth` as the single seam every protected page calls into for
+authorization — see §7 and `docs/AUTH.md` §10.
 
 ## 6. Database design overview
 
-Four models — `User`, `Course`, `Lesson`, `Enrollment` — with the
-relationships, constraints and indexes described in full in
-`docs/DATABASE.md`, including the ER diagram. In short: a `User` with role
-`INSTRUCTOR` teaches many `Course`s; a `Course` has many ordered `Lesson`s;
-a `User` with role `STUDENT` has many `Enrollment`s, each linking one
-student to one course with a progress percentage.
+Six models — `User`, `Course`, `Lesson`, `Enrollment`, `Session`,
+`LoginAttempt` — with the relationships, constraints and indexes
+described in full in `docs/DATABASE.md`, including the ER diagram. In
+short: a `User` with role `INSTRUCTOR` teaches many `Course`s; a
+`Course` has many ordered `Lesson`s; a `User` with role `STUDENT` has
+many `Enrollment`s, each linking one student to one course with a
+progress percentage; a `User` has many `Session`s (opaque-token login
+sessions); `LoginAttempt` tracks brute-force lockout state keyed by
+normalised email, independent of the `User` table (see `docs/AUTH.md`
+§12 for why).
 
-## 7. Example request flow: course retrieval
+## 7. Example request flows
+
+**Course retrieval** (unchanged from Day 1):
 
 1. A browser requests `/`.
-2. `src/app/page.tsx` (a Server Component) calls
+2. `src/app/(site)/page.tsx` (a Server Component) calls
    `getPublishedCourses()` from `src/server/services/course-service.ts`
    directly — no network hop, because it already runs on the server.
-3. The service calls `courseRepository.findAllWithInstructor()`, which
-   issues one Prisma query joining `Course` to its `instructor` and
-   `lessons` relations.
-4. The service maps the Prisma result to a plain `CourseSummary` DTO
-   (title, slug, category, level, instructor name, lesson count, price)
-   — the `passwordHash` field is never selected, let alone serialized.
+3. The service calls `courseRepository.findPublished()`, which issues
+   one Prisma query joining `Course` to its `instructor` and `lessons`
+   relations.
+4. The service maps the Prisma result to a plain `CourseSummary` DTO —
+   the `passwordHash` field is never selected, let alone serialized.
 5. `page.tsx` renders the catalogue with that data.
-6. A separate client (or the same browser, later) can call
-   `GET /api/courses`, which is a thin Route Handler that calls the exact
-   same `getPublishedCourses()` service and returns it as JSON.
+6. A separate client can call `GET /api/courses`, a thin Route Handler
+   that calls the exact same `getPublishedCourses()` service.
+
+**Protected dashboard access** (Day 2):
+
+1. A browser requests `/dashboard/learning` with a session cookie.
+2. `proxy.ts` sees the cookie exists, sets `Cache-Control: no-store`,
+   and lets the request through (it does not validate the cookie).
+3. `src/app/(site)/dashboard/learning/page.tsx` calls
+   `requireRole(Role.STUDENT)` (`src/server/auth/current-user.ts`),
+   which reads the cookie, calls `validateSession` (a real database
+   lookup by token digest), and redirects to `/login` or
+   `/unauthorized` if that fails.
+4. On success, the page calls
+   `getEnrollmentsForStudent(user.id)` — `user.id` came from the
+   verified session, never from a route param — and renders the
+   result.
+
+See `docs/AUTH.md` §2 for the full registration/login/session sequence
+diagram.
 
 ## 8. Security considerations
 
-- **Password hashing**: `bcryptjs` with a per-password salt; the schema
-  stores only `passwordHash`, never a plaintext password. No Day 1 code
-  path writes to this field yet, but the column and hashing dependency
-  are in place so Day 2 doesn't require a migration.
-- **No secrets in the repository**: `.env` is git-ignored; `.env.example`
-  documents every variable with placeholder values. `AUTH_SECRET` is
-  explicitly marked "reserved for Day 2" so nobody mistakes the
-  placeholder for a real secret.
-- **Output shaping**: the course DTO is an explicit allow-list of fields
-  (title, slug, category, level, price, instructor name, lesson count).
-  Nothing from `User` beyond `name` is ever exposed, and `passwordHash`
-  is excluded at the Prisma `select` level, not filtered out after the
-  fact — so a future field added to `User` doesn't leak by default.
+Full detail in `docs/AUTH.md`; summarised here:
+
+- **Password hashing**: `bcryptjs`, async-only, cost 11, per-password
+  salt, a dummy-hash comparison for nonexistent accounts, and a hard
+  rejection (not silent truncation) of passwords over bcrypt's 72-byte
+  limit.
+- **Sessions**: opaque 256-bit random tokens; only a keyed HMAC digest
+  is stored server-side, never the raw token.
+- **No secrets in the repository**: `.env` is git-ignored;
+  `.env.example` documents every variable. `AUTH_SECRET` keys the
+  session-token digest (§6 of `docs/AUTH.md`) — nothing else.
+- **Output shaping**: both the course DTO and every session-derived
+  `SafeUser` DTO are explicit allow-lists. `passwordHash` is excluded
+  at the Prisma `select` level in every repository function except the
+  one login path that needs it for verification
+  (`findByEmailWithPasswordHash`) — not filtered out after the fact.
 - **Role integrity beyond foreign keys**: a foreign key only guarantees
   `Course.instructorId` points at _some_ existing `User` row, not that
-  the row has role `INSTRUCTOR`. Role checks happen in the service layer
-  before any write (see `docs/DATABASE.md` §"Known ORM limitations").
-- **Input validation**: Zod schemas validate any externally-supplied
-  input (e.g. category/level query parameters on `/api/courses`) before
-  it reaches a Prisma query, rejecting malformed values with a 400
-  rather than letting them reach the database layer.
+  the row has role `INSTRUCTOR`. Public registration can only ever
+  create `STUDENT`/`INSTRUCTOR` accounts, by the shape of
+  `RegisterInput["role"]`'s TypeScript type, not a runtime check (see
+  `docs/AUTH.md` §3).
+- **Authorization is checked in every protected page itself**
+  (`requireUser`/`requireRole`), not only in a shared layout or in
+  `proxy.ts` — see `docs/AUTH.md` §10 for why relying on just one of
+  those isn't sufficient.
+- **Ownership scoping at the data layer**: `getEnrollmentsForStudent`
+  and `getCoursesForInstructor` take the authenticated user's id as a
+  required parameter sourced only from the verified session — never a
+  client-suppliable value — so they can't be made to return another
+  user's data even by a caller that skipped its own authorization
+  check.
+- **Brute-force protection**: database-backed, 5-attempt/15-minute
+  lockout keyed by normalised email, applied identically to accounts
+  that don't exist (`docs/AUTH.md` §12).
+- **CSRF**: all authentication mutations are Server Actions, which
+  carry Next.js's built-in Origin-header verification (`docs/AUTH.md`
+  §14).
+- **Input validation**: Zod schemas validate every externally-supplied
+  input (API query parameters, and now every auth form field) before
+  it reaches a Prisma query, with explicit max-length bounds in
+  addition to the obvious format checks.
 
 ## 9. Error-handling strategy
 
@@ -164,14 +223,20 @@ student to one course with a progress percentage.
 ## 10. Testing approach
 
 - **Unit tests** (`tests/unit`): pure functions — DTO mapping, Zod
-  schemas, price/progress formatting.
+  schemas (including the Day 2 auth schemas), price/progress
+  formatting, email normalisation, and async bcrypt hashing.
 - **Integration tests** (`tests/integration`): service and repository
   functions against a real (temporary) SQLite database — not mocked —
-  including the constraint-violation cases (duplicate enrolment,
-  duplicate slug, out-of-range progress) described in `docs/DATABASE.md`.
-- **End-to-end tests** (`tests/e2e`, Playwright): the homepage in a real
-  browser at mobile/tablet/desktop viewports, keyboard navigation, and a
-  console-error check.
+  including the Day 1 constraint-violation cases and the full Day 2
+  auth surface: registration (duplicate/concurrent-duplicate email),
+  login/session lifecycle (expiry, revocation, replay-after-logout),
+  the brute-force state machine (using an injectable clock, not a real
+  15-minute wait), and ownership scoping for enrolments/courses.
+- **End-to-end tests** (`tests/e2e`, Playwright): the homepage and the
+  full auth flow (registration, login, logout, role-protected direct
+  URL access, the back-forward-cache protection) in a real browser at
+  mobile/desktop viewports, keyboard navigation, and a console-error
+  check.
 - Results and known limitations are recorded in `docs/QA_REPORT.md`
   rather than asserted here, since that file reflects what was actually
   run.
@@ -200,22 +265,28 @@ student to one course with a progress percentage.
    model with a foreign key — documented as a known limitation, not
    silently worked around.
 
-## 12. Day 2 authentication readiness
+## 12. Day 2 authentication summary and Day 3 readiness
 
-The schema already carries what authentication needs:
+Day 2 implemented registration, login, logout, database-backed
+sessions, brute-force protection, role-protected routes, and
+role-specific dashboards — full design and verification in
+`docs/AUTH.md`. The `server/auth` seam added for this (every protected
+page calls `requireUser`/`requireRole` directly) is also what Day 3
+builds on:
 
-- `User.passwordHash` and `User.role` exist and are populated by seed
-  data with real bcrypt hashes (see `docs/DATABASE.md`), so Day 2 can
-  implement login against real rows without a schema migration.
-- `AUTH_SECRET` is reserved in `.env.example` with a placeholder that is
-  explicitly documented as unsafe to use as-is.
-- The `server/services` layer is the natural place to add a session
-  check; because components never call `server/repositories` directly,
-  adding "require role X" to a service function protects every caller
-  at once.
-- No route currently assumes a logged-in user, so there is nothing to
-  retrofit — Day 2 adds new protected routes rather than changing
-  existing ones.
+- `requireRole(Role.INSTRUCTOR)` is the exact call a course-editing page
+  would start with.
+- `getCoursesForInstructor(instructorId)` already demonstrates the
+  "scope by the authenticated user's id" pattern Day 3's ownership
+  rules (an instructor can only edit their own courses) extend — a
+  future `requireCourseOwner(courseId, instructorId)` helper slots into
+  the same module.
+- `Course.instructorId` and the role-integrity discipline in
+  `docs/DATABASE.md` mean no schema change is needed to start enforcing
+  course-ownership rules, only a new authorization check.
+- Server Actions are the established pattern for authenticated
+  mutations here; Day 3's create/edit/publish operations would follow
+  the same shape as `registerAction`/`loginAction`.
 
 ## 13. Future scalability considerations
 

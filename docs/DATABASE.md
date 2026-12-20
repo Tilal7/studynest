@@ -1,7 +1,13 @@
 # StudyNest Database Design
 
 Schema source: [`prisma/schema.prisma`](../prisma/schema.prisma).
-Migration: [`prisma/migrations/20261219151932_init/migration.sql`](../prisma/migrations/20261219151932_init/migration.sql).
+Migrations:
+[`prisma/migrations/20261219151932_init/migration.sql`](../prisma/migrations/20261219151932_init/migration.sql)
+(Day 1 — User/Course/Lesson/Enrollment) and
+[`prisma/migrations/20261220062514_add_auth_sessions/migration.sql`](../prisma/migrations/20261220062514_add_auth_sessions/migration.sql)
+(Day 2 — Session/LoginAttempt, purely additive). See
+[`docs/AUTH.md`](AUTH.md) for the authentication design these two new
+models support.
 
 ## Entity-relationship diagram
 
@@ -9,6 +15,7 @@ Migration: [`prisma/migrations/20261219151932_init/migration.sql`](../prisma/mig
 erDiagram
     USER ||--o{ COURSE : "teaches (instructor)"
     USER ||--o{ ENROLLMENT : "enrols as (student)"
+    USER ||--o{ SESSION : "has"
     COURSE ||--o{ LESSON : "contains"
     COURSE ||--o{ ENROLLMENT : "has"
 
@@ -54,7 +61,28 @@ erDiagram
         int progress
         datetime updatedAt
     }
+
+    SESSION {
+        string id PK
+        string tokenHash UK
+        string userId FK
+        datetime createdAt
+        datetime expiresAt
+    }
+
+    LOGIN_ATTEMPT {
+        string id PK
+        string identifier UK
+        int failedAttempts
+        datetime lockedUntil "nullable"
+        datetime updatedAt
+    }
 ```
+
+`LoginAttempt` has no relationship arrow to `User` by design — it's
+keyed by the raw, normalised email string, not a user id, specifically
+so the same throttling applies to login attempts against emails with
+no matching account at all (see `docs/AUTH.md` §12).
 
 ## Relationships and cardinality
 
@@ -67,15 +95,17 @@ erDiagram
   through the `Enrollment` join table, which also carries the
   per-enrolment `progress` percentage and `enrolledAt` timestamp —
   attributes that belong to the relationship itself, not to either side.
+- **User → Session**: one-to-many. A user can hold several concurrent
+  sessions (e.g. logged in on two devices) — logging in again does not
+  invalidate a previous session (see `docs/AUTH.md` §8).
 
 ## Primary keys
 
-All four models use a `String` primary key with `@default(cuid())`
-rather than an auto-incrementing integer. Reasoning: course/user
-identifiers are exposed in API responses and (eventually) URLs; CUIDs
-avoid leaking a sequential record count and don't collide across
-environments the way reset auto-increment counters can during repeated
-seeding.
+All models use a `String` primary key with `@default(cuid())` rather
+than an auto-incrementing integer. Reasoning: course/user identifiers
+are exposed in API responses and (eventually) URLs; CUIDs avoid leaking
+a sequential record count and don't collide across environments the way
+reset auto-increment counters can during repeated seeding.
 
 ## Unique constraints
 
@@ -85,6 +115,8 @@ seeding.
 | `courses_slug_key`                   | `Course.slug`                      | Slugs are used for canonical course URLs; two courses can't share one.                                                                                                                                                                                           |
 | `lessons_courseId_position_key`      | `Lesson.(courseId, position)`      | Prevents two lessons in the _same_ course from claiming the same position, while allowing position `1` to exist independently in every other course.                                                                                                             |
 | `enrollments_studentId_courseId_key` | `Enrollment.(studentId, courseId)` | A student can enrol in a given course at most once — re-enrolling should update the existing row's progress, not create a second one.                                                                                                                            |
+| `sessions_tokenHash_key`             | `Session.tokenHash`                | Required for the session lookup to work at all — this is the column `validateSession` queries by. Also means two sessions can never coincidentally share a digest.                                                                                               |
+| `login_attempts_identifier_key`      | `LoginAttempt.identifier`          | One throttling row per normalised email — `checkLockout`/`recordFailure` upsert against this.                                                                                                                                                                    |
 
 ## Indexes
 
@@ -94,6 +126,8 @@ seeding.
 | `courses_category_idx`     | `Course.category`     | The homepage catalogue filters/groups by category (three categories across six courses today, but the index pays for itself as soon as the catalogue grows past a handful of rows).                                                                                  |
 | `courses_level_idx`        | `Course.level`        | Supports level-based filtering for the same reason.                                                                                                                                                                                                                  |
 | `enrollments_courseId_idx` | `Enrollment.courseId` | The composite unique index on `(studentId, courseId)` has `studentId` as its leading column, so it cannot efficiently serve "all enrolments for this course" lookups (e.g. computing a course's enrolment count) — this index covers that access pattern explicitly. |
+| `sessions_userId_idx`      | `Session.userId`      | Supports "all sessions for this user" (a future "log out everywhere" feature) without a table scan.                                                                                                                                                                  |
+| `sessions_expiresAt_idx`   | `Session.expiresAt`   | Supports the expired-session cleanup sweep (`WHERE expiresAt <= now`), which would otherwise scan every session row on every login.                                                                                                                                  |
 
 **Indexes deliberately _not_ added**, to avoid redundancy explicitly
 called out in the brief:
@@ -105,9 +139,10 @@ called out in the brief:
 - No separate index on `Enrollment.studentId` — same reasoning as above,
   the composite unique index's leading column already serves "all
   enrolments for this student."
-- No separate index on `User.email` or `Course.slug` beyond their unique
-  constraints — a unique constraint _is_ an index; adding another one
-  would duplicate it.
+- No separate index on `User.email`, `Course.slug`, `Session.tokenHash`,
+  or `LoginAttempt.identifier` beyond their unique constraints — a
+  unique constraint _is_ an index; adding another one would duplicate
+  it.
 
 ## Required vs optional fields
 
@@ -138,6 +173,7 @@ enforces the range at the database level.
 | `Lesson.course → Course`     | `CASCADE`  | A lesson has no meaning outside its course — deleting the course should delete its lessons.                                                                                                                            |
 | `Enrollment.student → User`  | `CASCADE`  | An enrolment record is meaningless without the student it belongs to.                                                                                                                                                  |
 | `Enrollment.course → Course` | `CASCADE`  | Same reasoning: an enrolment can't outlive the course it enrols into.                                                                                                                                                  |
+| `Session.user → User`        | `CASCADE`  | A session with no user to belong to is meaningless.                                                                                                                                                                    |
 
 All foreign keys use `ON UPDATE CASCADE` (Prisma's default), which only
 matters if a primary key value itself were ever changed — not expected
@@ -184,7 +220,18 @@ documented here rather than silently worked around:
    a SQLite-specific feature not guaranteed to carry over cleanly to
    PostgreSQL), **email is normalised (trimmed, lower-cased) in the
    application layer** before every write and lookup, so the existing
-   case-sensitive unique constraint is sufficient in practice.
+   case-sensitive unique constraint is sufficient in practice. Day 2
+   centralises this in one function, `normalizeEmail()`
+   (`src/lib/auth/normalize-email.ts`), used identically by
+   registration, login, user lookup, login-attempt tracking, and the
+   seed script — see `docs/AUTH.md` §12 for why using three slightly
+   different implementations would have been a real bug risk.
+5. **Session/LoginAttempt enum-like and range constraints.** Same
+   pattern as #2/#3: `sessions_expiresAt_check` (`expiresAt >
+createdAt`) and `login_attempts_failedAttempts_check`
+   (`failedAttempts >= 0`) were hand-added to the Day 2 migration SQL
+   for the same reason — SQLite doesn't get these from Prisma's schema
+   language alone.
 
 ## Verification performed
 
@@ -206,6 +253,16 @@ database (see `docs/QA_REPORT.md` for the exact commands and output):
 - Deleting a `User` who still teaches a `Course` → rejected (`RESTRICT`).
 - Deleting a `Course` → its `Lesson`s and `Enrollment`s are removed
   automatically (`CASCADE`), verified by row counts before/after.
+- Day 2, applying the `add_auth_sessions` migration to the existing Day 1
+  database preserves every Day 1 row and constraint unchanged (verified
+  by comparing table counts and `sqlite_master` schema text before and
+  after — see `docs/QA_REPORT.md`).
+- Inserting a `Session` with `expiresAt` not after `createdAt` →
+  rejected (`CHECK`).
+- Inserting a `Session` with a non-existent `userId` → rejected (foreign
+  key constraint).
+- Inserting a `LoginAttempt` with a negative `failedAttempts` → rejected
+  (`CHECK`).
 
 ## Seed data summary
 

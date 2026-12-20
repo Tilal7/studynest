@@ -25,6 +25,8 @@ Defined in `src/app/globals.css`. Verified against WCAG contrast ratios
 | `--color-ink`           | `#192321` | Primary body text                                              |
 | `--color-ink-muted`     | `#4A544F` | Secondary text                                                 |
 | `--color-border`        | `#D8DDD8` | Hairlines, card borders                                        |
+| `--color-error`         | `#9B2422` | Form validation errors, lockout messages (Day 2)               |
+| `--color-error-soft`    | `#FBECEB` | Error banner background                                        |
 
 ### Contrast rules (measured, not assumed)
 
@@ -38,6 +40,7 @@ Defined in `src/app/globals.css`. Verified against WCAG contrast ratios
 | `forest-dark` on `amber`              | 8.49:1      | Text on an amber background                                                    |
 | `amber` on `canvas` / `canvas-raised` | **1.84:1**  | **Fails — never use amber as text color on a light background**                |
 | `slate` on `canvas` / `canvas-raised` | 3.74–4.14:1 | Large text (≥18.66px bold / 24px regular) and non-text UI only — not body copy |
+| `error` on `canvas` / `canvas-raised` | 7.10–7.87:1 | Any text size — used for validation/lockout messages                           |
 
 This is why the "Design" category accent uses `--color-amber-dark`
 (which passes contrast as text) rather than `--color-amber` itself, and
@@ -85,6 +88,34 @@ consistent, legible system rather than random per-card coloring.
   directly since its loop is continuous rather than one-shot. The
   global CSS `prefers-reduced-motion` media query in `globals.css` is a
   second line of defence for anything outside the `motion` library.
+
+## Authentication pages (Day 2)
+
+`/login` and `/register` use a dedicated split layout
+(`src/components/auth/auth-layout.tsx`) rather than the main site
+chrome — an editorial, distraction-free composition rather than the
+homepage's nav/footer:
+
+- **Desktop**: a forest-green panel (the wordmark, the nest mark at
+  amber, the brand tagline) alongside an uncluttered white form column.
+- **Mobile**: single column, brand panel collapses to just the wordmark
+  above the form.
+- Shared, reusable form primitives (`src/components/auth/`): labelled
+  text fields, a password field with an accessible show/hide toggle,
+  a role selector styled as two cards rather than a native `<select>`,
+  a form-level error banner, and a submit button with a pending state
+  that disables re-submission.
+
+## Dashboards (Day 2)
+
+`DashboardShell` (`src/components/dashboard/dashboard-shell.tsx`)
+extends the same system rather than introducing a generic admin-panel
+look: the same typography scale, card style, and category colors as
+the homepage catalogue. Each dashboard's empty state (no enrolments, no
+courses) matches the catalogue's own empty-filter-result styling for
+visual consistency. `ProgressBar`
+(`src/components/dashboard/progress-bar.tsx`) animates its fill width
+on mount (`motion`, transform-only) rather than appearing instantly.
 
 ## Layout and spacing
 

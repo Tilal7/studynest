@@ -5,45 +5,67 @@
 <p align="center"><em>Make room for what you want to learn.</em></p>
 
 StudyNest is a learning platform for discovering courses in development,
-design and data science. This is the **Day 1** build of a 12-week
-internship project: a database-driven homepage on top of a relational
-schema built for students, instructors, courses and lessons.
+design and data science, with registration, login and role-protected
+dashboards for students, instructors and administrators. This is the
+**Day 2** build of a 12-week internship project.
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1)
+## Features implemented (Day 1 + Day 2)
+
+**Day 1 — catalogue and database:**
 
 - A relational database (User, Course, Lesson, Enrollment) with real
   migrations, documented constraints, and verified integrity checks —
   see [`docs/DATABASE.md`](docs/DATABASE.md).
-- Deterministic, idempotent seed data: 2 instructors, 6 students, 6
-  courses across 3 categories, 27 lessons, 16 enrolments.
+- Deterministic, idempotent seed data: 2 instructors, 6 students, 1
+  administrator, 6 courses across 3 categories, 27 lessons, 16
+  enrolments.
 - A responsive homepage that reads courses from the database through a
   shared server-side service — the same function backs both the
   rendered page and the public API.
 - A public `GET /api/courses` endpoint with category/level filtering.
-- Category/level filtering on the homepage via real URL navigation (no
-  client-side faking).
 - An original brand identity, color system (contrast-checked), and a
   signature motion composition — see
   [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
-- Unit, integration and Playwright end-to-end tests; a GitHub Actions CI
-  workflow running all of them on every push.
 
-Not implemented yet — see [Day 1 scope and limitations](#day-1-scope-and-limitations).
+**Day 2 — authentication and role-protected dashboards:**
+
+- Registration and login with server-side Zod validation, async bcrypt
+  password hashing (cost 11), and a password-visibility toggle.
+- Database-backed opaque sessions (HttpOnly cookie, 7-day expiry) and
+  genuine server-side logout — replaying an old session after logout
+  fails.
+- Database-backed brute-force protection: 5 failed attempts locks an
+  account for 15 minutes, applied identically to nonexistent accounts.
+- Role-protected routes (`/dashboard/learning`, `/dashboard/courses`,
+  `/admin`) checked directly in every page, not only in a shared layout
+  — a student or instructor visiting another role's page is redirected
+  to `/unauthorized`.
+- A session-aware header (name, role, dashboard/admin link, sign out)
+  and two-layer protection against the browser back-forward cache
+  exposing protected content after logout.
+- Full design, threat model, and limitations in
+  [`docs/AUTH.md`](docs/AUTH.md).
+
+Unit, integration and Playwright end-to-end tests cover both days; a
+GitHub Actions CI workflow runs all of them on every push.
+
+Not implemented yet — see
+[Day 1+2 scope and limitations](#day-12-scope-and-limitations).
 
 ## Technology stack
 
-| Layer            | Choice                                                     |
-| ---------------- | ---------------------------------------------------------- |
-| Framework        | Next.js (App Router), React, TypeScript (strict)           |
-| Styling          | Tailwind CSS v4                                            |
-| Motion           | `motion` (Framer Motion's successor package)               |
-| Database         | SQLite via Prisma ORM 7 (`@prisma/adapter-better-sqlite3`) |
-| Validation       | Zod                                                        |
-| Password hashing | bcryptjs (reserved for Day 2 authentication)               |
-| Testing          | Vitest (unit/integration), Playwright (e2e)                |
-| Tooling          | ESLint, Prettier, GitHub Actions                           |
+| Layer            | Choice                                                       |
+| ---------------- | ------------------------------------------------------------ |
+| Framework        | Next.js (App Router), React, TypeScript (strict)             |
+| Styling          | Tailwind CSS v4                                              |
+| Motion           | `motion` (Framer Motion's successor package)                 |
+| Database         | SQLite via Prisma ORM 7 (`@prisma/adapter-better-sqlite3`)   |
+| Validation       | Zod                                                          |
+| Password hashing | bcryptjs, async, cost-11 (see `docs/AUTH.md` for benchmarks) |
+| Testing          | Vitest (unit/integration), Playwright (e2e)                  |
+| Tooling          | ESLint, Prettier, GitHub Actions                             |
 
 Full reasoning for each choice is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -96,9 +118,15 @@ script.
 Copy `.env.example` to `.env` and adjust if needed:
 
 ```
-DATABASE_URL="file:./prisma/dev.db"   # required today
-APP_URL="http://localhost:3000"       # required today
-AUTH_SECRET="..."                     # reserved for Day 2 — not read yet
+DATABASE_URL="file:./prisma/dev.db"   # required
+APP_URL="http://localhost:3000"       # required — also controls the session cookie's Secure flag
+AUTH_SECRET="..."                     # required — keys the session-token digest, see docs/AUTH.md §6
+```
+
+Generate a real `AUTH_SECRET` locally with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
 ## Database: migrations and seeding
@@ -144,6 +172,24 @@ Returns `{ "courses": [...] }`, where each course has `title`, `slug`,
 Password hashes and other sensitive `User` fields are never included —
 verified in `tests/integration/course-service.test.ts`.
 
+## Authentication
+
+Registration (`/register`) and login (`/login`) are Next.js Server
+Actions, not REST endpoints. See
+[`docs/AUTH.md`](docs/AUTH.md) for the complete design — architecture,
+session/cookie handling, the brute-force lockout policy, CSRF
+considerations, and a role-permission matrix — and the table below for
+fictional accounts you can sign in with after seeding:
+
+| Role          | Email                          | Password             |
+| ------------- | ------------------------------ | -------------------- |
+| Student       | `olivia.bennett@example.com`   | `StudyNest123!`      |
+| Instructor    | `hannah.whitfield@example.com` | `StudyNest123!`      |
+| Administrator | `admin@studynest.example`      | `StudyNestAdmin123!` |
+
+These are fictional, local-evaluation-only credentials — see
+`docs/AUTH.md` §17 for the full list and §18 for what to check per role.
+
 ## Testing
 
 ```bash
@@ -162,24 +208,33 @@ rejection tests and a live database-write verification — are recorded in
 ## Architecture
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full product
-overview, technology justification, request-flow diagram, security
-considerations, and Day 2 readiness notes. See
-[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for coding conventions.
+overview, technology justification, request-flow diagrams, and security
+considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
+authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
+coding conventions.
 
-## Day 1 scope and limitations
+## Day 1+2 scope and limitations
 
-Implemented: database schema + migrations, seed data, the course
-service/API, and a database-driven homepage.
+**Implemented:** database schema + migrations, seed data, the course
+service/API, a database-driven homepage, registration, login, logout,
+sessions, brute-force protection, and role-protected dashboards for
+students, instructors and administrators (read-only — see `docs/AUTH.md`
+§19 for the full list of known limitations, e.g. no email verification,
+no password reset, no IP-based throttling).
 
-**Not implemented** — and nothing fakes them: user registration, login,
-sessions, course enrolment actions, payments, or an instructor/admin
-dashboard. The homepage is read-only and anonymous.
+**Not implemented** — and nothing fakes them: course creation, editing
+or publishing by instructors; enrolling in a course as a student;
+payments; or any administrative mutation beyond viewing the platform
+summary. The homepage catalogue remains read-only and anonymous.
 
-## Planned Day 2 development
+## Planned Day 3 development
 
-Registration, authenticated sessions, and role-protected pages — built
-on the `User.passwordHash`/`User.role` columns and `AUTH_SECRET`
-placeholder already in place (see `docs/ARCHITECTURE.md` §12).
+Course creation, editing, publishing, validation, and instructor
+ownership rules — built directly on the `requireRole`/ownership-scoping
+pattern already established in `src/server/auth/` and
+`getCoursesForInstructor`. See `docs/ARCHITECTURE.md` §12 and
+`docs/AUTH.md` §21 for exactly how this extends what's already in
+place.
 
 ## Credits
 
