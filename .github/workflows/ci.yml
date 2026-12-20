@@ -9,6 +9,10 @@ on:
 env:
   DATABASE_URL: "file:./prisma/dev.db"
   APP_URL: "http://localhost:3000"
+  # Test-only value scoped to this ephemeral runner's throwaway SQLite
+  # database - not a real secret, never used outside CI. See
+  # docs/AUTH.md "Environment configuration".
+  AUTH_SECRET: "ci-test-only-auth-secret-not-a-real-secret"
 
 jobs:
   quality:
