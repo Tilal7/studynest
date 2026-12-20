@@ -1,12 +1,15 @@
 import "dotenv/config";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { PrismaClient, Category, Level, Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { PrismaClient, Role, Category, Level } from "@prisma/client";
+import { normalizeEmail } from "../src/lib/auth/normalize-email";
+import { hashPassword } from "../src/lib/auth/password";
 
-// Fictional dev-only credential shared by every seeded account. Never used
-// for anything beyond local development; Day 2 registration will create
-// real, individually-hashed passwords.
-const SEED_PASSWORD_HASH = bcrypt.hashSync("StudyNest123!", 10);
+// Fictional dev-only credentials. Never used for anything beyond local
+// development/evaluation - see docs/AUTH.md "Seeded test accounts" for
+// the full, explicit list and the warning not to reuse these anywhere
+// real.
+const SEED_PASSWORD = "StudyNest123!";
+const ADMIN_SEED_PASSWORD = "StudyNestAdmin123!";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -42,10 +45,20 @@ type EnrollmentSeed = {
   progress: number;
 };
 
+type AdminSeed = {
+  name: string;
+  email: string;
+};
+
 const instructors: InstructorSeed[] = [
   { name: "Hannah Whitfield", email: "hannah.whitfield@example.com" },
   { name: "Marcus Ferreira", email: "marcus.ferreira@example.com" },
 ];
+
+// One fictional administrator for Day 2 role testing. Demo-only
+// credential - never seeded with this password into a real production
+// database (see docs/AUTH.md).
+const admins: AdminSeed[] = [{ name: "Ava Sinclair", email: "admin@studynest.example" }];
 
 const students: StudentSeed[] = [
   { name: "Olivia Bennett", email: "olivia.bennett@example.com" },
@@ -349,42 +362,78 @@ const enrollments: EnrollmentSeed[] = [
   },
 ];
 
+/**
+ * Idempotently creates or refreshes one seeded user, without ever
+ * overwriting an existing account's password hash or silently changing
+ * its role. If `email` already belongs to a real account (e.g.
+ * someone registered through /register with this exact seed email)
+ * whose role doesn't match what the seed expects, the account is left
+ * completely untouched rather than "fixed" - see docs/AUTH.md "Seeded
+ * test accounts".
+ */
+async function upsertSeedUser(input: { name: string; email: string; role: Role; passwordHash: string }) {
+  const email = normalizeEmail(input.email);
+  const existing = await prisma.user.findUnique({ where: { email } });
+
+  if (!existing) {
+    return prisma.user.create({
+      data: { name: input.name, email, passwordHash: input.passwordHash, role: input.role },
+    });
+  }
+
+  if (existing.role !== input.role) {
+    console.warn(
+      `Seed: ${email} already exists with role ${existing.role} (expected ${input.role} for this seed entry) - leaving the account untouched.`,
+    );
+    return existing;
+  }
+
+  // Role matches - safe to refresh the display name, but never the
+  // password hash: if this is a real registered account, overwriting
+  // its password would lock the real owner out.
+  return prisma.user.update({ where: { email }, data: { name: input.name } });
+}
+
 async function main() {
   console.log("Seeding StudyNest…");
 
+  const seedPasswordHash = await hashPassword(SEED_PASSWORD);
+  const adminPasswordHash = await hashPassword(ADMIN_SEED_PASSWORD);
+
   const instructorRecords = new Map<string, string>();
   for (const instructor of instructors) {
-    const user = await prisma.user.upsert({
-      where: { email: instructor.email },
-      update: { name: instructor.name, role: Role.INSTRUCTOR },
-      create: {
-        name: instructor.name,
-        email: instructor.email,
-        passwordHash: SEED_PASSWORD_HASH,
-        role: Role.INSTRUCTOR,
-      },
+    const user = await upsertSeedUser({
+      name: instructor.name,
+      email: instructor.email,
+      role: Role.INSTRUCTOR,
+      passwordHash: seedPasswordHash,
     });
-    instructorRecords.set(instructor.email, user.id);
+    instructorRecords.set(normalizeEmail(instructor.email), user.id);
   }
 
   const studentRecords = new Map<string, string>();
   for (const student of students) {
-    const user = await prisma.user.upsert({
-      where: { email: student.email },
-      update: { name: student.name, role: Role.STUDENT },
-      create: {
-        name: student.name,
-        email: student.email,
-        passwordHash: SEED_PASSWORD_HASH,
-        role: Role.STUDENT,
-      },
+    const user = await upsertSeedUser({
+      name: student.name,
+      email: student.email,
+      role: Role.STUDENT,
+      passwordHash: seedPasswordHash,
     });
-    studentRecords.set(student.email, user.id);
+    studentRecords.set(normalizeEmail(student.email), user.id);
+  }
+
+  for (const admin of admins) {
+    await upsertSeedUser({
+      name: admin.name,
+      email: admin.email,
+      role: Role.ADMIN,
+      passwordHash: adminPasswordHash,
+    });
   }
 
   const courseIds = new Map<string, string>();
   for (const course of courses) {
-    const instructorId = instructorRecords.get(course.instructorEmail);
+    const instructorId = instructorRecords.get(normalizeEmail(course.instructorEmail));
     if (!instructorId) {
       throw new Error(`Unknown instructor email in seed data: ${course.instructorEmail}`);
     }
@@ -432,7 +481,7 @@ async function main() {
   }
 
   for (const enrollment of enrollments) {
-    const studentId = studentRecords.get(enrollment.studentEmail);
+    const studentId = studentRecords.get(normalizeEmail(enrollment.studentEmail));
     const courseId = courseIds.get(enrollment.courseSlug);
     if (!studentId || !courseId) {
       throw new Error(
@@ -451,6 +500,7 @@ async function main() {
     users: await prisma.user.count(),
     instructors: await prisma.user.count({ where: { role: Role.INSTRUCTOR } }),
     students: await prisma.user.count({ where: { role: Role.STUDENT } }),
+    admins: await prisma.user.count({ where: { role: Role.ADMIN } }),
     courses: await prisma.course.count(),
     lessons: await prisma.lesson.count(),
     enrollments: await prisma.enrollment.count(),
