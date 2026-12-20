@@ -24,3 +24,32 @@ export async function getPublishedCourses(
     createdAt: course.createdAt.toISOString(),
   }));
 }
+
+export type InstructorCourseSummary = {
+  id: string;
+  title: string;
+  slug: string;
+  category: CourseSummary["category"];
+  level: CourseSummary["level"];
+  priceCents: number;
+  lessonCount: number;
+  enrollmentCount: number;
+  createdAt: string;
+};
+
+/** Only ever returns courses owned by `instructorId` - must be sourced from the verified session, never a route param or form field. */
+export async function getCoursesForInstructor(instructorId: string): Promise<InstructorCourseSummary[]> {
+  const courses = await courseRepository.findByInstructor(instructorId);
+
+  return courses.map((course) => ({
+    id: course.id,
+    title: course.title,
+    slug: course.slug,
+    category: course.category,
+    level: course.level,
+    priceCents: course.priceCents,
+    lessonCount: course._count.lessons,
+    enrollmentCount: course._count.enrollments,
+    createdAt: course.createdAt.toISOString(),
+  }));
+}

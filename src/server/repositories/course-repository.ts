@@ -32,4 +32,22 @@ export const courseRepository = {
       },
     });
   },
+
+  /** Courses owned by one instructor. `instructorId` must come from a verified session - never a client-supplied value (prepares the Day 3 ownership boundary). */
+  async findByInstructor(instructorId: string) {
+    return prisma.course.findMany({
+      where: { instructorId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        category: true,
+        level: true,
+        priceCents: true,
+        createdAt: true,
+        _count: { select: { lessons: true, enrollments: true } },
+      },
+    });
+  },
 };
