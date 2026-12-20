@@ -370,16 +370,16 @@ zero or multiple times.
 
 **A failed attempt against an already-locked account never extends the
 lock.** `recordFailure` checks whether the account is already locked
-*before* deciding whether to increment the count, and if so, returns
+_before_ deciding whether to increment the count, and if so, returns
 the existing `lockedUntil` unchanged — it does not recompute a new
 `now + 15 minutes` window. This matters specifically under
 concurrency: several requests can all read "not locked yet" before any
 of them writes, then each call `recordFailure` with its own,
 real-wall-clock `now`. Without this check, the first to commit locks
 the account, and every later one — seeing a lock that hasn't expired
-yet — would recompute `lockedUntil` from *its own, later* `now`,
+yet — would recompute `lockedUntil` from _its own, later_ `now`,
 pushing the expiry out again and again for as long as failed attempts
-keep arriving. Verified with controlled, deliberately *different*
+keep arriving. Verified with controlled, deliberately _different_
 timestamps rather than one shared `now`
 (`tests/integration/auth-brute-force.test.ts`, "a failed attempt
 against an already-locked account does not extend the lockout window
@@ -479,7 +479,7 @@ restore makes the page visible to the user the instant `pageshow`
 fires, but `reload()` still takes a real round trip — so relying on
 the reload alone leaves a window where the stale snapshot is on screen
 before the fresh response replaces it. `ProtectedContentGuard` also
-listens for `pagehide`, which fires *right before* the page is
+listens for `pagehide`, which fires _right before_ the page is
 snapshotted into the bfcache, and synchronously sets
 `document.documentElement.style.visibility = "hidden"` when
 `event.persisted` is true. That hidden state becomes part of the
@@ -495,9 +495,9 @@ value and requesting the dashboard directly also redirects to
 `/login`, confirming the protection holds even without relying on
 browser back/forward navigation specifically.
 
-**Limitation, stated plainly**: the *redirect-after-reload* half of
+**Limitation, stated plainly**: the _redirect-after-reload_ half of
 this is verified end-to-end with a real browser back-navigation above.
-The *hide-before-cache* half is straightforward to reason about (it's
+The _hide-before-cache_ half is straightforward to reason about (it's
 a synchronous assignment in the same handler the browser already
 guarantees runs before snapshotting), but asserting it with a
 sub-frame timing test turned out not to be reliable across engines —
