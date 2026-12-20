@@ -11,7 +11,12 @@ function createClient() {
     throw new Error("DATABASE_URL is not set. Copy .env.example to .env first.");
   }
 
-  const adapter = new PrismaBetterSqlite3({ url });
+  // `timeout` is better-sqlite3's busy-timeout (ms): how long a write
+  // waits for a competing transaction to finish before throwing
+  // SQLITE_BUSY, instead of failing immediately. Login-attempt tracking
+  // (src/server/services/login-attempt-service.ts) relies on this so
+  // concurrent login requests queue rather than error under load.
+  const adapter = new PrismaBetterSqlite3({ url, timeout: 5000 });
   return new PrismaClient({ adapter });
 }
 

@@ -40,8 +40,40 @@ model User {
 
   coursesTaught Course[]     @relation("InstructorCourses")
   enrollments   Enrollment[] @relation("StudentEnrollments")
+  sessions      Session[]    @relation("UserSessions")
 
   @@map("users")
+}
+
+// Opaque-token session. The raw token is only ever held by the client
+// (HttpOnly cookie); the server stores a keyed digest (see
+// src/lib/auth/session-token.ts) so a database leak alone can't be used
+// to forge or replay a session. See docs/AUTH.md for the full design.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  user User @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// Database-backed login throttling, keyed by normalised email so the
+// policy applies identically to existing and nonexistent accounts (see
+// docs/AUTH.md "Brute-force protection" for the state machine).
+model LoginAttempt {
+  id             String    @id @default(cuid())
+  identifier     String    @unique
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@map("login_attempts")
 }
 
 model Course {
