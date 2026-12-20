@@ -14,6 +14,7 @@ describe("brute-force login lockout", () => {
   let registerUser: (typeof import("@/server/services/auth-service"))["registerUser"];
   let registerSchema: (typeof import("@/lib/auth/schemas"))["registerSchema"];
   let loginSchema: (typeof import("@/lib/auth/schemas"))["loginSchema"];
+  let loginAttemptRepository: (typeof import("@/server/repositories/login-attempt-repository"))["loginAttemptRepository"];
 
   const email = "lockout.user@example.com";
   const password = "SecurePass123!";
@@ -26,6 +27,8 @@ describe("brute-force login lockout", () => {
     checkClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
     ({ registerUser, authenticateUser } = await import("@/server/services/auth-service"));
     ({ registerSchema, loginSchema } = await import("@/lib/auth/schemas"));
+    ({ loginAttemptRepository } =
+      await import("@/server/repositories/login-attempt-repository"));
 
     await registerUser(
       registerSchema.parse({
@@ -237,5 +240,105 @@ describe("brute-force login lockout", () => {
     }
     // The failing attempt is never reported as anything but a rejection.
     expect(fifthFailure.ok).toBe(false);
+  });
+
+  it("the final-decision check never resets a lock that formed between the initial check and this point (deterministic ordering, not timing-dependent)", async () => {
+    const now = new Date("2026-01-01T00:00:00Z");
+    const raceEmail = "atomic-final-decision@example.com";
+    await registerUser(
+      registerSchema.parse({
+        name: "Atomic Final Decision User",
+        email: raceEmail,
+        password,
+        confirmPassword: password,
+        role: "STUDENT",
+      }),
+    );
+
+    // Drive to exactly 4 failures first.
+    for (let i = 0; i < 4; i++) {
+      await authenticateUser(
+        loginSchema.parse({ email: raceEmail, password: "wrong" }),
+        now,
+      );
+    }
+
+    // Deterministically reproduce the exact interleaving a correct-
+    // password request's final decision must survive: a concurrent
+    // sibling request's 5th failure commits and locks the account
+    // *between* that request's own initial lockout check and its final
+    // confirm-and-reset step. Driving the repository directly (rather
+    // than racing two authenticateUser() calls with Promise.all, whose
+    // relative scheduling is not guaranteed) makes this reproducible
+    // every run instead of depending on microtask timing luck.
+    const lockResult = await loginAttemptRepository.recordFailure(raceEmail, now);
+    expect(lockResult.outcome).toBe("JUST_LOCKED");
+
+    // The correct-password request's final decision, landing right
+    // after that lock formed, must see it and must NOT reset it.
+    const finalDecision = await loginAttemptRepository.confirmNotLockedAndReset(
+      raceEmail,
+      now,
+    );
+    expect(finalDecision.locked).toBe(true);
+
+    const row = await checkClient.loginAttempt.findUniqueOrThrow({
+      where: { identifier: raceEmail },
+    });
+    expect(row.lockedUntil).not.toBeNull();
+    expect(row.failedAttempts).toBeGreaterThanOrEqual(5);
+
+    // And end-to-end: authenticateUser with the correct password, run
+    // now, must still be rejected as locked, not silently succeed.
+    const attempt = await authenticateUser(
+      loginSchema.parse({ email: raceEmail, password }),
+      now,
+    );
+    expect(attempt.ok).toBe(false);
+    if (!attempt.ok) expect(attempt.error).toBe("LOCKED");
+  });
+
+  it("a failed attempt against an already-locked account does not extend the lockout window (controlled, differing timestamps)", async () => {
+    const extendEmail = "no-extend-lockout@example.com";
+    const lockTime = new Date("2026-01-01T00:00:00Z");
+
+    for (let i = 0; i < 4; i++) {
+      await loginAttemptRepository.recordFailure(extendEmail, lockTime);
+    }
+    const fifth = await loginAttemptRepository.recordFailure(extendEmail, lockTime);
+    expect(fifth.outcome).toBe("JUST_LOCKED");
+    if (fifth.outcome !== "JUST_LOCKED") throw new Error("unreachable");
+    const originalLockedUntil = fifth.lockedUntil.getTime();
+
+    // More failures arrive later - as if from other concurrent requests
+    // that had already read "not locked yet" before the 5th write
+    // committed - each stamped with its own later, distinct `now`.
+    const laterTimestamps = [
+      new Date(lockTime.getTime() + 60_000),
+      new Date(lockTime.getTime() + 5 * 60_000),
+      new Date(lockTime.getTime() + 10 * 60_000),
+    ];
+    for (const ts of laterTimestamps) {
+      const result = await loginAttemptRepository.recordFailure(extendEmail, ts);
+      expect(result.outcome).toBe("ALREADY_LOCKED");
+    }
+
+    const row = await checkClient.loginAttempt.findUniqueOrThrow({
+      where: { identifier: extendEmail },
+    });
+    expect(row.lockedUntil).not.toBeNull();
+    expect(row.lockedUntil!.getTime()).toBe(originalLockedUntil);
+
+    // Unlocks at exactly the ORIGINAL 15-minute mark, not 15 minutes
+    // after the last of the later extra attempts.
+    const justAfterOriginalExpiry = new Date(originalLockedUntil + 1000);
+    const afterOriginalExpiry = await authenticateUser(
+      loginSchema.parse({ email: extendEmail, password: "wrong" }),
+      justAfterOriginalExpiry,
+    );
+    // Still the wrong password, but no longer locked - INVALID, not
+    // LOCKED, proves the account unlocked on schedule.
+    expect(afterOriginalExpiry.ok).toBe(false);
+    if (!afterOriginalExpiry.ok) expect(afterOriginalExpiry.error).toBe("INVALID");
   });
 });

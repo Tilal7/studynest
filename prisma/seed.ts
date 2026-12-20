@@ -16,6 +16,25 @@ if (!url) {
   throw new Error("DATABASE_URL is not set. Copy .env.example to .env first.");
 }
 
+// This script seeds fictional accounts with publicly documented demo
+// passwords (docs/AUTH.md §17), including an administrator. That's the
+// intended, explicit purpose for local development and evaluation
+// databases, but it must never run unnoticed against a real production
+// database - refuse by default when NODE_ENV says this is production,
+// unless the operator explicitly opts in.
+if (
+  process.env.NODE_ENV === "production" &&
+  process.env.ALLOW_PRODUCTION_SEED !== "true"
+) {
+  throw new Error(
+    "Refusing to run prisma/seed.ts with NODE_ENV=production: this seed data " +
+      "includes fictional demo accounts with publicly documented passwords " +
+      "(see docs/AUTH.md §17), including an administrator. This is intended " +
+      "for local evaluation only. Set ALLOW_PRODUCTION_SEED=true if you " +
+      "understand this and are certain this is not a real production database.",
+  );
+}
+
 const prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
 
 type InstructorSeed = {

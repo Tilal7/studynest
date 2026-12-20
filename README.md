@@ -84,6 +84,7 @@ git clone https://github.com/Tilal7/studynest.git
 cd studynest
 npm install
 cp .env.example .env
+npm run generate-secret
 npm run db:migrate:deploy
 npm run db:seed
 npm run dev
@@ -96,10 +97,16 @@ git clone https://github.com/Tilal7/studynest.git
 Set-Location studynest
 npm install
 Copy-Item .env.example .env
+npm run generate-secret
 npm run db:migrate:deploy
 npm run db:seed
 npm run dev
 ```
+
+`npm run generate-secret` replaces the `AUTH_SECRET` placeholder in your
+new `.env` with a freshly generated random value — see
+[Environment configuration](#environment-configuration) for why this
+matters and what to do if you'd rather generate it by hand.
 
 Then open [http://localhost:3000](http://localhost:3000).
 
@@ -123,7 +130,11 @@ APP_URL="http://localhost:3000"       # required — also controls the session c
 AUTH_SECRET="..."                     # required — keys the session-token digest, see docs/AUTH.md §6
 ```
 
-Generate a real `AUTH_SECRET` locally with:
+`AUTH_SECRET` keys the HMAC digest every session token is stored under
+(`docs/AUTH.md` §6) — the value committed in `.env.example` is a public
+placeholder, not something safe to actually run with, which is why the
+install steps above call `npm run generate-secret` to overwrite it in
+your local `.env`. To generate one by hand instead:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"

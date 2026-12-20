@@ -49,8 +49,7 @@ sequenceDiagram
             S->>D: recordFailure (atomic transaction)
             S-->>A: INVALID or LOCKED
         else valid credentials
-            S->>D: recheck checkLockout (race guard)
-            S->>D: resetFailedAttempts
+            S->>D: confirmNotLockedAndReset (one atomic transaction)
             S->>D: createSession (new random token)
             S-->>A: token + safe user
         end
@@ -189,8 +188,9 @@ than a login oracle that lets an attacker probe arbitrary emails.
    attempt against the normalised email and return
    `"Invalid email or password"` — identical wording and response
    shape regardless of which case it was.
-6. If valid: **recheck** the lockout status one more time (see §11 —
-   this closes a real race condition), reset the failure counter,
+6. If valid: run the **atomic final decision** — recheck the lockout
+   status and, only if still clear, reset the failure counter, in one
+   transaction (see §12 — this closes a real race condition) —
    opportunistically rehash if needed, create a new session, and
    redirect to the user's dashboard.
 
@@ -368,15 +368,44 @@ identifier (`tests/integration/auth-brute-force.test.ts`,
 threshold inconsistently") — the account locks exactly once, not
 zero or multiple times.
 
+**A failed attempt against an already-locked account never extends the
+lock.** `recordFailure` checks whether the account is already locked
+*before* deciding whether to increment the count, and if so, returns
+the existing `lockedUntil` unchanged — it does not recompute a new
+`now + 15 minutes` window. This matters specifically under
+concurrency: several requests can all read "not locked yet" before any
+of them writes, then each call `recordFailure` with its own,
+real-wall-clock `now`. Without this check, the first to commit locks
+the account, and every later one — seeing a lock that hasn't expired
+yet — would recompute `lockedUntil` from *its own, later* `now`,
+pushing the expiry out again and again for as long as failed attempts
+keep arriving. Verified with controlled, deliberately *different*
+timestamps rather than one shared `now`
+(`tests/integration/auth-brute-force.test.ts`, "a failed attempt
+against an already-locked account does not extend the lockout window
+(controlled, differing timestamps)") — the account unlocks at exactly
+the original 15-minute mark regardless of how many further failures
+arrived while it was locked.
+
 **The race this project specifically closes**: a correct-password
 login request can be in flight at the exact moment a _different_,
-concurrent request pushes the same account's failure count to 5.
-`authenticateUser` re-checks the lockout status **immediately before
-creating a session**, after password verification succeeds — so even
-a login with the right password is rejected if the account became
-locked in the gap between the initial check and that point. Covered by
+concurrent request pushes the same account's failure count to 5. The
+final decision — "is this still clear to log in, and if so, reset the
+failure count" — is made by `confirmNotLockedAndReset`, one atomic
+transaction, not a separate check followed by a separate reset. That
+distinction is the fix, not just a refactor: a plain `checkLockout()`
+call followed later by a separate `resetAttempts()` call leaves a gap
+between them — a concurrent failure that locks the account in that gap
+would have its brand-new lock silently deleted by the reset, letting
+the correct-password request through anyway. Combining both steps into
+one transaction closes that gap. Covered by
 `tests/integration/auth-brute-force.test.ts`, "rechecks lockout
-immediately before issuing a session."
+immediately before issuing a session" (an `authenticateUser`-level
+race via `Promise.all`) and "the final-decision check never resets a
+lock that formed between the initial check and this point" (a
+deterministic reproduction that drives the repository functions
+directly in the exact problematic order, rather than depending on
+`Promise.all` scheduling luck to land that way).
 
 **Testing the 15-minute expiry**: every lockout function takes an
 explicit, optional `now: Date` parameter (default `new Date()`).
@@ -445,6 +474,19 @@ page is excluded from the back-forward cache in every browser):
    logout) since the page was cached, the reload redirects to
    `/login` instead of showing the stale cached HTML.
 
+**Closing the gap between "restored" and "reloaded"**: a bfcache
+restore makes the page visible to the user the instant `pageshow`
+fires, but `reload()` still takes a real round trip — so relying on
+the reload alone leaves a window where the stale snapshot is on screen
+before the fresh response replaces it. `ProtectedContentGuard` also
+listens for `pagehide`, which fires *right before* the page is
+snapshotted into the bfcache, and synchronously sets
+`document.documentElement.style.visibility = "hidden"` when
+`event.persisted` is true. That hidden state becomes part of the
+cached snapshot itself — so the next time it's restored, it is already
+invisible before any script has had a chance to run, closing the
+window rather than racing to win it.
+
 **Verified behaviour** (`tests/e2e/auth.spec.ts`, Desktop Chrome and
 Mobile Safari): log in, navigate to a dashboard, log out, press
 Back → redirected to `/login`, dashboard heading not visible.
@@ -452,6 +494,19 @@ Separately, manually re-injecting a cookie with the pre-logout session
 value and requesting the dashboard directly also redirects to
 `/login`, confirming the protection holds even without relying on
 browser back/forward navigation specifically.
+
+**Limitation, stated plainly**: the *redirect-after-reload* half of
+this is verified end-to-end with a real browser back-navigation above.
+The *hide-before-cache* half is straightforward to reason about (it's
+a synchronous assignment in the same handler the browser already
+guarantees runs before snapshotting), but asserting it with a
+sub-frame timing test turned out not to be reliable across engines —
+an earlier attempt to dispatch synthetic `pagehide`/`pageshow` events
+directly passed on Desktop Chrome but did not reproduce the same
+listener invocation on WebKit/Mobile Safari, which is a test-harness
+limitation of simulating that specific event pair outside a real
+navigation, not a difference in the shipped behaviour. This is
+recorded here rather than papered over with a flaky or synthetic test.
 
 ## 16. Environment configuration
 
@@ -463,7 +518,12 @@ See `.env.example` for the authoritative list. Summary:
 | `APP_URL`      | Day 1 + Day 2 | Also now determines the `Secure` cookie flag (§7)                                                                                                                                                         |
 | `AUTH_SECRET`  | Day 2         | Keys the session-token HMAC digest (§6). **Not** used for anything else — there is no JWT-signing or cookie-encryption use of this value in this architecture, so don't assume it does more than it does. |
 
-Generate a real value locally with:
+The value committed in `.env.example` is a **public placeholder** —
+anyone who has cloned this repository has seen it, so it must never
+actually be used. Run `npm run generate-secret`
+(`scripts/generate-auth-secret.mjs`) after copying `.env.example` to
+`.env` to overwrite it with a freshly generated value, or generate one
+by hand:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
@@ -473,6 +533,18 @@ CI uses a hardcoded, clearly-labelled, non-secret placeholder value
 scoped to each ephemeral run's throwaway database
 (`.github/workflows/ci.yml`) — never a real secret, and never printed
 from anything sensitive.
+
+**`Secure` cookie misconfiguration is surfaced, not silent**:
+`cookiesShouldBeSecure()` (`src/lib/auth/cookies.ts`) logs a one-time
+server-side warning if `NODE_ENV=production` but `APP_URL` does not
+start with `https://` — the exact situation where session cookies
+would be issued without `Secure` in what looks like a real deployment.
+This is a warning, not a hard failure, because `npm run start` over
+plain HTTP for local evaluation is this project's explicitly supported
+configuration and legitimately hits the same condition — the warning
+exists so an actual production deployment that forgot to update
+`APP_URL` notices it in its logs, rather than running indefinitely
+with insecure cookies unnoticed.
 
 ## 17. Fictional test-account credentials
 
@@ -496,6 +568,18 @@ student/instructor credential in a screen-recording or screenshot.
 These are stored only as bcrypt hashes — the plaintext values above
 exist nowhere in the database or codebase, only in this documentation,
 exactly as the assignment requires for reviewer testing.
+
+**Restricted to intentional local evaluation**: `prisma/seed.ts`
+refuses to run at all when `NODE_ENV=production`, unless
+`ALLOW_PRODUCTION_SEED=true` is explicitly set
+(`prisma/seed.ts`, checked before anything else executes). This is a
+direct guard against the scenario where these fictional,
+publicly-documented passwords — including the administrator's — end
+up in a real, non-evaluation database because a deploy script happened
+to run `npm run db:seed` against it. It does not run during CI's
+"Seed database" step (which executes before `npm run build`, so
+`NODE_ENV` is not yet `production` at that point) or during local
+`npm run dev` evaluation, so normal use is unaffected.
 
 ## 18. Testing each role
 

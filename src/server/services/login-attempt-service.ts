@@ -1,12 +1,14 @@
 import {
   loginAttemptRepository,
   type LockoutStatus,
+  type RecordFailureResult,
 } from "@/server/repositories/login-attempt-repository";
 
 export {
   MAX_FAILED_ATTEMPTS,
   LOCKOUT_DURATION_MS,
 } from "@/server/repositories/login-attempt-repository";
+export type { RecordFailureResult };
 
 export async function checkLockout(
   identifier: string,
@@ -15,12 +17,23 @@ export async function checkLockout(
   return loginAttemptRepository.checkLockout(identifier, now);
 }
 
-export async function recordFailedAttempt(identifier: string, now?: Date) {
+export async function recordFailedAttempt(
+  identifier: string,
+  now?: Date,
+): Promise<RecordFailureResult> {
   return loginAttemptRepository.recordFailure(identifier, now);
 }
 
-export async function resetFailedAttempts(identifier: string): Promise<void> {
-  return loginAttemptRepository.resetAttempts(identifier);
+/**
+ * Atomic "is this account still clear to log in, and if so reset its
+ * failure count" check used as the final decision immediately before a
+ * session is issued. See `loginAttemptRepository.confirmNotLockedAndReset`.
+ */
+export async function confirmNotLockedAndReset(
+  identifier: string,
+  now?: Date,
+): Promise<LockoutStatus> {
+  return loginAttemptRepository.confirmNotLockedAndReset(identifier, now);
 }
 
 /** Formats a user-facing lockout message from a retry delay in milliseconds. */

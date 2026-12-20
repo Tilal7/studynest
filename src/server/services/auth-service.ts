@@ -71,24 +71,29 @@ export async function authenticateUser(
 
   if (!user || !passwordValid) {
     const result = await loginAttemptService.recordFailedAttempt(identifier, now);
-    if (result.justLocked) {
+    if (result.outcome === "JUST_LOCKED" || result.outcome === "ALREADY_LOCKED") {
+      // ALREADY_LOCKED means a concurrent sibling request locked the
+      // account a moment before this one's failure was recorded - the
+      // honest response here is still "locked," using the lock's real
+      // (unextended) expiry, not this request's own `now`.
+      const retryAfterMs = result.lockedUntil.getTime() - now.getTime();
       return {
         ok: false,
         error: "LOCKED",
-        message: loginAttemptService.formatLockoutMessage(
-          loginAttemptService.LOCKOUT_DURATION_MS,
-        ),
+        message: loginAttemptService.formatLockoutMessage(retryAfterMs),
       };
     }
     return { ok: false, error: "INVALID" };
   }
 
-  // Recheck immediately before issuing a session: a concurrent request
-  // against the same account could have just crossed the failure
-  // threshold between the lockout check above and this point. A
-  // correct password must still be rejected if the account is now
-  // locked - see docs/AUTH.md "Concurrency".
-  const recheck = await loginAttemptService.checkLockout(identifier, now);
+  // Final decision, atomic: check lockout and reset the failure count in
+  // the same transaction. A correct password must still be rejected if
+  // the account became locked in the gap between the initial check above
+  // and this point - and the check and the reset must happen together,
+  // or a concurrent failure that locks the account between a separate
+  // check and a separate reset would have its lock erased by the reset.
+  // See docs/AUTH.md "Concurrency".
+  const recheck = await loginAttemptService.confirmNotLockedAndReset(identifier, now);
   if (recheck.locked) {
     return {
       ok: false,
@@ -96,8 +101,6 @@ export async function authenticateUser(
       message: loginAttemptService.formatLockoutMessage(recheck.retryAfterMs),
     };
   }
-
-  await loginAttemptService.resetFailedAttempts(identifier);
 
   if (needsRehash(user.passwordHash)) {
     const upgraded = await hashPassword(input.password);

@@ -20,8 +20,33 @@ export const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
  * TLS-terminating reverse proxy, APP_URL must be updated to an
  * `https://` URL for secure cookies to turn on — see docs/AUTH.md.
  */
+let warnedAboutInsecureProductionCookies = false;
+
 function cookiesShouldBeSecure(): boolean {
-  return (process.env.APP_URL ?? "").startsWith("https://");
+  const secure = (process.env.APP_URL ?? "").startsWith("https://");
+
+  // Local HTTP evaluation is explicitly supported and intentionally
+  // insecure-cookie (see the module comment). A NODE_ENV=production
+  // process whose APP_URL is still plain http:// is a different
+  // situation worth surfacing - most likely a deployment that forgot
+  // to update APP_URL to its real https:// address - so warn once
+  // rather than silently shipping session cookies without Secure.
+  if (
+    !secure &&
+    process.env.NODE_ENV === "production" &&
+    !warnedAboutInsecureProductionCookies
+  ) {
+    warnedAboutInsecureProductionCookies = true;
+    console.warn(
+      "[studynest] NODE_ENV=production but APP_URL does not start with " +
+        "https:// - the session cookie will be set WITHOUT the Secure " +
+        "attribute. This is expected for local `npm run start` evaluation " +
+        "over plain HTTP, but is a misconfiguration for a real deployment. " +
+        "See docs/AUTH.md §7.",
+    );
+  }
+
+  return secure;
 }
 
 function cookieOptions(maxAgeSeconds: number) {

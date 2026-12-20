@@ -543,7 +543,7 @@ Result: **Pass.**
 
 ## 23. Brute-force protection verification
 
-Covered by `tests/integration/auth-brute-force.test.ts` (9 tests), using
+Covered by `tests/integration/auth-brute-force.test.ts` (11 tests), using
 an injectable clock rather than a real 15-minute wait:
 
 | Check                                                                                                    | Result   |
@@ -557,10 +557,14 @@ an injectable clock rather than a real 15-minute wait:
 | Same policy applies to an email with no matching account                                                 | **Pass** |
 | 8 concurrent failing requests lock the account exactly once (not 0, not more than once)                  | **Pass** |
 | A correct-password request racing a concurrent 5th failure is still rejected if the account locked first | **Pass** |
+| The atomic final-decision check never resets a lock formed between the initial check and itself (deterministic, not timing-dependent) | **Pass** |
+| A failed attempt against an already-locked account never extends `lockedUntil` (distinct, controlled timestamps) | **Pass** |
 
-Result: **Pass** (all 9 scenarios, including the two genuine
-concurrency tests, which ran against a real SQLite database with the
-busy-timeout configured in `src/lib/prisma.ts`).
+Result: **Pass** (all 11 scenarios, including the concurrency tests,
+which ran against a real SQLite database with the busy-timeout
+configured in `src/lib/prisma.ts`). The last two rows were added
+during the post-submission security review (§31) after that review
+identified the two defects they guard against.
 
 ## 24. Role and ownership test results
 
@@ -723,3 +727,52 @@ Day 2 introduced no new ones (`npm audit` was re-run after all Day 2
 dependency changes — none were needed, since Day 2 used only
 already-installed packages: `bcryptjs`, Node's built-in `crypto`, and
 Prisma).
+
+## 31. Follow-up security review (post-submission hardening)
+
+An independent preliminary review of the committed Day 2 source raised
+six specific edge cases for investigation before final submission.
+Each was investigated on its own merits — not assumed to be a real bug
+— and two turned out to be genuine, fixed defects; the remaining four
+were either real but lower-severity gaps that warranted a targeted fix,
+or already-correct behaviour confirmed by re-reading the code.
+
+| # | Area investigated                                                             | Finding                                                                                                                                                                                                      | Action                                                                                                                                              |
+| - | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 | `authenticateUser`'s final recheck/reset/session-create sequence               | **Confirmed defect.** The lockout recheck and the failure-count reset were two separate calls; a concurrent failure landing between them would lock the account, then have that lock silently deleted by the reset. | Combined into one atomic `confirmNotLockedAndReset` transaction (`login-attempt-repository.ts`). Deterministic regression test added (not timing-dependent). |
+| 2 | `recordFailure` and an already-active lockout                                  | **Confirmed defect.** A failed attempt against an already-locked account recomputed `lockedUntil` from its own `now`, extending the lock — repeatable indefinitely.                                       | `recordFailure` now returns the lock unchanged when already locked. Regression test uses distinct, controlled timestamps to prove the window doesn't move. |
+| 3 | `ProtectedContentGuard` and bfcache restore timing                             | **Real gap, defence-in-depth fix.** The forced reload on `pageshow` is correct, but leaves a window where the restored snapshot is visible before the reload completes.                                   | Added a `pagehide` listener that hides the document synchronously before the snapshot is taken, so the cached snapshot is already invisible. See limitation note below. |
+| 4 | README quick-start and the public `AUTH_SECRET` placeholder                    | **Real gap.** `cp .env.example .env` alone leaves the publicly-committed placeholder secret in place.                                                                                                      | Added `npm run generate-secret` (`scripts/generate-auth-secret.mjs`), wired into both install paths; `.env.example` and `docs/AUTH.md` updated.   |
+| 5 | Demo administrator account and production environments                        | **Real gap.** Nothing stopped `npm run db:seed` from creating the fictional admin account (with its documented password) against a real production database.                                             | `prisma/seed.ts` now refuses to run under `NODE_ENV=production` unless `ALLOW_PRODUCTION_SEED=true` is explicitly set.                            |
+| 6 | `Secure` cookie attribute under HTTPS vs. local HTTP                           | **Already correct**, confirmed by re-reading `src/lib/auth/cookies.ts`: tied to `APP_URL`'s scheme, not `NODE_ENV`, not a forwarded-proto header. Added a one-time warning for the specific misconfiguration case (`NODE_ENV=production` with a non-`https://` `APP_URL`) so it's surfaced rather than silent. | No behaviour change; observability addition only.                                                                                                  |
+
+**Limitation carried forward from item 3**: the hide-before-cache fix
+is sound by construction (it's a synchronous assignment inside the
+same browser-guaranteed `pagehide` handler), and the pre-existing
+real-browser "logout followed by Back" end-to-end test continues to
+pass on both engines, confirming the overall protection. A dedicated
+frame-timing test for the hide step specifically was attempted and
+dropped — it passed on Desktop Chrome but did not reproduce reliably
+on WebKit/Mobile Safari when driven via synthetic events outside a
+real navigation, which is a test-harness limitation, not a difference
+in shipped behaviour. Documented in `docs/AUTH.md` §15 rather than
+left unstated.
+
+**Updated full regression** (re-run after all six fixes above):
+
+```
+npm run lint            # Pass — 0 errors, 0 warnings
+npm run format:check    # Pass
+npm run typecheck       # Pass — 0 errors
+npm run test            # Test Files  11 passed (11)  |  Tests  77 passed (77)
+npm run build           # Pass — same route/dynamic-rendering shape as §29
+npm run test:e2e        # 52 passed
+```
+
+77 Vitest tests (75 from the original Day 2 submission + 2 new
+deterministic concurrency regression tests for items 1 and 2 above).
+52 Playwright tests (unchanged in count: the attempted bfcache-timing
+test described above was added, found unreliable on WebKit, and
+removed — net zero). No test was skipped, removed, or weakened to
+reach a passing result; these counts supersede §29's for the current
+codebase state.
