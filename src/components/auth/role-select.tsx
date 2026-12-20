@@ -8,7 +8,15 @@ const options = [
   { value: "INSTRUCTOR", label: "Instructor", hint: "Teach and manage courses" },
 ] as const;
 
-export function RoleSelect({ name, defaultValue = "STUDENT", error }: { name: string; defaultValue?: string; error?: string }) {
+export function RoleSelect({
+  name,
+  defaultValue = "STUDENT",
+  error,
+}: {
+  name: string;
+  defaultValue?: string;
+  error?: string;
+}) {
   const [selected, setSelected] = useState(defaultValue);
   const groupId = useId();
   const errorId = `${groupId}-error`;

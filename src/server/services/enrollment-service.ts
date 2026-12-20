@@ -17,7 +17,9 @@ export type StudentEnrollmentSummary = {
 };
 
 /** Only ever returns enrolments belonging to `studentId` - must be sourced from the verified session, never a route param or form field. */
-export async function getEnrollmentsForStudent(studentId: string): Promise<StudentEnrollmentSummary[]> {
+export async function getEnrollmentsForStudent(
+  studentId: string,
+): Promise<StudentEnrollmentSummary[]> {
   const rows = await enrollmentRepository.findByStudent(studentId);
 
   return rows.map((row) => ({

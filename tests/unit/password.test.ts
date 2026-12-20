@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, verifyPassword, needsRehash, BCRYPT_WORK_FACTOR } from "@/lib/auth/password";
+import {
+  hashPassword,
+  verifyPassword,
+  needsRehash,
+  BCRYPT_WORK_FACTOR,
+} from "@/lib/auth/password";
 import bcrypt from "bcryptjs";
 
 describe("hashPassword / verifyPassword", () => {
@@ -19,7 +24,10 @@ describe("hashPassword / verifyPassword", () => {
   });
 
   it("gives two different users independent salts for the same password", async () => {
-    const [hashA, hashB] = await Promise.all([hashPassword("SamePassword123!"), hashPassword("SamePassword123!")]);
+    const [hashA, hashB] = await Promise.all([
+      hashPassword("SamePassword123!"),
+      hashPassword("SamePassword123!"),
+    ]);
     expect(hashA).not.toBe(hashB);
     expect(await verifyPassword("SamePassword123!", hashA)).toBe(true);
     expect(await verifyPassword("SamePassword123!", hashB)).toBe(true);

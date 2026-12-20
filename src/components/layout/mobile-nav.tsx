@@ -76,10 +76,18 @@ export function MobileNav({ user }: { user: SafeUser | null }) {
                 <div className="flex flex-col gap-3">
                   <div className="leading-tight">
                     <p className="font-semibold text-ink">{user.name}</p>
-                    <p className="text-sm text-ink-muted">{user.role === "ADMIN" ? "Administrator" : user.role === "INSTRUCTOR" ? "Instructor" : "Student"}</p>
+                    <p className="text-sm text-ink-muted">
+                      {user.role === "ADMIN"
+                        ? "Administrator"
+                        : user.role === "INSTRUCTOR"
+                          ? "Instructor"
+                          : "Student"}
+                    </p>
                   </div>
                   <Link
-                    href={user.role === "ADMIN" ? "/admin" : dashboardPathForRole(user.role)}
+                    href={
+                      user.role === "ADMIN" ? "/admin" : dashboardPathForRole(user.role)
+                    }
                     onClick={() => setOpen(false)}
                     className="rounded-lg bg-forest px-4 py-2.5 text-center font-semibold text-canvas-raised transition-colors hover:bg-forest-dark"
                   >

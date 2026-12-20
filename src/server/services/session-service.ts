@@ -4,7 +4,9 @@ import { SESSION_DURATION_MS } from "@/lib/auth/cookies";
 import type { SafeUser } from "@/types/user";
 
 /** Creates a brand-new session for `userId` and returns the raw token (never stored server-side). */
-export async function createSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function createSession(
+  userId: string,
+): Promise<{ token: string; expiresAt: Date }> {
   const token = generateSessionToken();
   const tokenHash = hashSessionToken(token);
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);

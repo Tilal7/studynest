@@ -2,7 +2,10 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/server/auth/current-user";
-import { getEnrollmentsForStudent, type StudentEnrollmentSummary } from "@/server/services/enrollment-service";
+import {
+  getEnrollmentsForStudent,
+  type StudentEnrollmentSummary,
+} from "@/server/services/enrollment-service";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { ProgressBar } from "@/components/dashboard/progress-bar";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
@@ -75,7 +78,9 @@ function EnrollmentCard({ enrollment }: { enrollment: StudentEnrollmentSummary }
       </div>
       <div className="flex flex-col gap-2">
         <ProgressBar value={enrollment.progress} />
-        <span className="text-sm font-medium text-ink">{enrollment.progress}% complete</span>
+        <span className="text-sm font-medium text-ink">
+          {enrollment.progress}% complete
+        </span>
       </div>
     </article>
   );

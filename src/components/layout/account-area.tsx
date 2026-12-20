@@ -35,7 +35,9 @@ export function AccountArea({ user }: { user: SafeUser | null }) {
   return (
     <div className="flex items-center gap-4">
       <div className="flex max-w-40 flex-col items-end leading-tight">
-        <span className="w-full truncate text-right text-sm font-semibold text-ink">{user.name}</span>
+        <span className="w-full truncate text-right text-sm font-semibold text-ink">
+          {user.name}
+        </span>
         <span className="text-xs text-ink-muted">{roleLabel[user.role]}</span>
       </div>
       <Link

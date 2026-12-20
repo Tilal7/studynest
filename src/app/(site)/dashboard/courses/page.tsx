@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/server/auth/current-user";
-import { getCoursesForInstructor, type InstructorCourseSummary } from "@/server/services/course-service";
+import {
+  getCoursesForInstructor,
+  type InstructorCourseSummary,
+} from "@/server/services/course-service";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
 import { CategoryIcon } from "@/components/courses/category-icon";
@@ -56,7 +59,9 @@ function InstructorCourseCard({ course }: { course: InstructorCourseSummary }) {
         </span>
         <span className="text-xs text-ink-muted">· {levelLabel[course.level]}</span>
       </div>
-      <h3 className="font-heading text-lg font-bold leading-snug text-ink">{course.title}</h3>
+      <h3 className="font-heading text-lg font-bold leading-snug text-ink">
+        {course.title}
+      </h3>
       <div className="flex items-center justify-between border-t border-border pt-4 text-sm">
         <span className="text-ink-muted">
           {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}

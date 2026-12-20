@@ -14,7 +14,10 @@ export default async function RegisterPage() {
   }
 
   return (
-    <AuthLayout title="Create your account" subtitle="Join as a student or an instructor.">
+    <AuthLayout
+      title="Create your account"
+      subtitle="Join as a student or an instructor."
+    >
       <RegisterForm />
     </AuthLayout>
   );

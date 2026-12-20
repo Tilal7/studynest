@@ -14,7 +14,10 @@ export function AuthLayout({
   return (
     <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
       <div className="hidden flex-col justify-between bg-forest px-12 py-10 text-canvas-raised lg:flex">
-        <Link href="/" className="inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-canvas-raised">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-canvas-raised"
+        >
           <LogoMark className="h-8 w-8 text-canvas-raised" />
           <span className="font-heading text-lg font-bold">StudyNest</span>
         </Link>
@@ -25,8 +28,8 @@ export function AuthLayout({
             Make room for what you want to learn.
           </p>
           <p className="max-w-sm text-canvas-raised/75">
-            Structured courses, real progress tracking, and a focused place to
-            come back to.
+            Structured courses, real progress tracking, and a focused place to come back
+            to.
           </p>
         </div>
 

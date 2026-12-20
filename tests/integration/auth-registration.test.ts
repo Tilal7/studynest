@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 describe("registerUser", () => {
   let dbUrl: string;
@@ -26,7 +30,8 @@ describe("registerUser", () => {
 
   function parse(input: Record<string, string>) {
     const result = registerSchema.safeParse(input);
-    if (!result.success) throw new Error("fixture did not validate: " + JSON.stringify(result.error.issues));
+    if (!result.success)
+      throw new Error("fixture did not validate: " + JSON.stringify(result.error.issues));
     return result.data;
   }
 
@@ -71,7 +76,9 @@ describe("registerUser", () => {
         role: "STUDENT",
       }),
     );
-    const row = await checkClient.user.findUniqueOrThrow({ where: { email: "carol.hash@example.com" } });
+    const row = await checkClient.user.findUniqueOrThrow({
+      where: { email: "carol.hash@example.com" },
+    });
     expect(row.passwordHash).not.toBe("SecurePass123!");
     expect(row.passwordHash).not.toContain("SecurePass123!");
     expect(row.passwordHash.startsWith("$2")).toBe(true);
@@ -119,7 +126,9 @@ describe("registerUser", () => {
     if (!second.ok) expect(second.error).toBe("EMAIL_TAKEN");
 
     // The original account must be untouched, not overwritten.
-    const row = await checkClient.user.findUniqueOrThrow({ where: { email: "duplicate@example.com" } });
+    const row = await checkClient.user.findUniqueOrThrow({
+      where: { email: "duplicate@example.com" },
+    });
     expect(row.name).toBe("Original Owner");
   });
 

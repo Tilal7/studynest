@@ -371,13 +371,23 @@ const enrollments: EnrollmentSeed[] = [
  * completely untouched rather than "fixed" - see docs/AUTH.md "Seeded
  * test accounts".
  */
-async function upsertSeedUser(input: { name: string; email: string; role: Role; passwordHash: string }) {
+async function upsertSeedUser(input: {
+  name: string;
+  email: string;
+  role: Role;
+  passwordHash: string;
+}) {
   const email = normalizeEmail(input.email);
   const existing = await prisma.user.findUnique({ where: { email } });
 
   if (!existing) {
     return prisma.user.create({
-      data: { name: input.name, email, passwordHash: input.passwordHash, role: input.role },
+      data: {
+        name: input.name,
+        email,
+        passwordHash: input.passwordHash,
+        role: input.role,
+      },
     });
   }
 

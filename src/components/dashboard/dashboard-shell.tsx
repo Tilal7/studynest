@@ -24,7 +24,9 @@ export function DashboardShell({
           <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
             {roleLabel[user.role]}
           </span>
-          <h1 className="font-heading text-2xl font-bold text-ink sm:text-3xl">{title}</h1>
+          <h1 className="font-heading text-2xl font-bold text-ink sm:text-3xl">
+            {title}
+          </h1>
           <p className="text-ink-muted">Welcome back, {user.name}.</p>
         </div>
         {children}

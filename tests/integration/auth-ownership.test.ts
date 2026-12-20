@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { Category, Level, PrismaClient, Role } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 describe("data-layer ownership scoping", () => {
   let dbUrl: string;
@@ -22,10 +26,38 @@ describe("data-layer ownership scoping", () => {
     setupClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
 
     const [studentA, studentB, instructorA, instructorB] = await Promise.all([
-      setupClient.user.create({ data: { name: "Student A", email: "ownership-student-a@example.com", passwordHash: "x", role: Role.STUDENT } }),
-      setupClient.user.create({ data: { name: "Student B", email: "ownership-student-b@example.com", passwordHash: "x", role: Role.STUDENT } }),
-      setupClient.user.create({ data: { name: "Instructor A", email: "ownership-instructor-a@example.com", passwordHash: "x", role: Role.INSTRUCTOR } }),
-      setupClient.user.create({ data: { name: "Instructor B", email: "ownership-instructor-b@example.com", passwordHash: "x", role: Role.INSTRUCTOR } }),
+      setupClient.user.create({
+        data: {
+          name: "Student A",
+          email: "ownership-student-a@example.com",
+          passwordHash: "x",
+          role: Role.STUDENT,
+        },
+      }),
+      setupClient.user.create({
+        data: {
+          name: "Student B",
+          email: "ownership-student-b@example.com",
+          passwordHash: "x",
+          role: Role.STUDENT,
+        },
+      }),
+      setupClient.user.create({
+        data: {
+          name: "Instructor A",
+          email: "ownership-instructor-a@example.com",
+          passwordHash: "x",
+          role: Role.INSTRUCTOR,
+        },
+      }),
+      setupClient.user.create({
+        data: {
+          name: "Instructor B",
+          email: "ownership-instructor-b@example.com",
+          passwordHash: "x",
+          role: Role.INSTRUCTOR,
+        },
+      }),
     ]);
     studentAId = studentA.id;
     studentBId = studentB.id;
@@ -96,7 +128,12 @@ describe("data-layer ownership scoping", () => {
 
   it("a student with no enrolments gets an empty array, not an error", async () => {
     const freshStudent = await setupClient.user.create({
-      data: { name: "Fresh Student", email: "fresh-student@example.com", passwordHash: "x", role: Role.STUDENT },
+      data: {
+        name: "Fresh Student",
+        email: "fresh-student@example.com",
+        passwordHash: "x",
+        role: Role.STUDENT,
+      },
     });
     const enrollments = await getEnrollmentsForStudent(freshStudent.id);
     expect(enrollments).toEqual([]);
@@ -104,7 +141,12 @@ describe("data-layer ownership scoping", () => {
 
   it("an instructor with no courses gets an empty array, not an error", async () => {
     const freshInstructor = await setupClient.user.create({
-      data: { name: "Fresh Instructor", email: "fresh-instructor@example.com", passwordHash: "x", role: Role.INSTRUCTOR },
+      data: {
+        name: "Fresh Instructor",
+        email: "fresh-instructor@example.com",
+        passwordHash: "x",
+        role: Role.INSTRUCTOR,
+      },
     });
     const courses = await getCoursesForInstructor(freshInstructor.id);
     expect(courses).toEqual([]);

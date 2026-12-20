@@ -6,7 +6,8 @@ import { createSession } from "./session-service";
 import type { SafeUser } from "@/types/user";
 import type { RegisterInput, LoginInput } from "@/lib/auth/schemas";
 
-export type RegisterResult = { ok: true; user: SafeUser } | { ok: false; error: "EMAIL_TAKEN" };
+export type RegisterResult =
+  { ok: true; user: SafeUser } | { ok: false; error: "EMAIL_TAKEN" };
 
 export type LoginResult =
   | { ok: true; token: string; user: SafeUser }
@@ -47,12 +48,19 @@ export async function registerUser(input: RegisterInput): Promise<RegisterResult
  * session on success. `input.email` is already normalised by
  * loginSchema before this runs.
  */
-export async function authenticateUser(input: LoginInput, now: Date = new Date()): Promise<LoginResult> {
+export async function authenticateUser(
+  input: LoginInput,
+  now: Date = new Date(),
+): Promise<LoginResult> {
   const identifier = input.email;
 
   const lockout = await loginAttemptService.checkLockout(identifier, now);
   if (lockout.locked) {
-    return { ok: false, error: "LOCKED", message: loginAttemptService.formatLockoutMessage(lockout.retryAfterMs) };
+    return {
+      ok: false,
+      error: "LOCKED",
+      message: loginAttemptService.formatLockoutMessage(lockout.retryAfterMs),
+    };
   }
 
   const user = await userRepository.findByEmailWithPasswordHash(identifier);
@@ -67,7 +75,9 @@ export async function authenticateUser(input: LoginInput, now: Date = new Date()
       return {
         ok: false,
         error: "LOCKED",
-        message: loginAttemptService.formatLockoutMessage(loginAttemptService.LOCKOUT_DURATION_MS),
+        message: loginAttemptService.formatLockoutMessage(
+          loginAttemptService.LOCKOUT_DURATION_MS,
+        ),
       };
     }
     return { ok: false, error: "INVALID" };
@@ -80,7 +90,11 @@ export async function authenticateUser(input: LoginInput, now: Date = new Date()
   // locked - see docs/AUTH.md "Concurrency".
   const recheck = await loginAttemptService.checkLockout(identifier, now);
   if (recheck.locked) {
-    return { ok: false, error: "LOCKED", message: loginAttemptService.formatLockoutMessage(recheck.retryAfterMs) };
+    return {
+      ok: false,
+      error: "LOCKED",
+      message: loginAttemptService.formatLockoutMessage(recheck.retryAfterMs),
+    };
   }
 
   await loginAttemptService.resetFailedAttempts(identifier);
@@ -91,6 +105,11 @@ export async function authenticateUser(input: LoginInput, now: Date = new Date()
   }
 
   const session = await createSession(user.id);
-  const safeUser: SafeUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+  const safeUser: SafeUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+  };
   return { ok: true, token: session.token, user: safeUser };
 }

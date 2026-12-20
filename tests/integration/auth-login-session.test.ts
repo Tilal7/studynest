@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 describe("authenticateUser and session lifecycle", () => {
   let dbUrl: string;
@@ -23,7 +27,8 @@ describe("authenticateUser and session lifecycle", () => {
 
     checkClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
     ({ registerUser, authenticateUser } = await import("@/server/services/auth-service"));
-    ({ validateSession, invalidateSession } = await import("@/server/services/session-service"));
+    ({ validateSession, invalidateSession } =
+      await import("@/server/services/session-service"));
     ({ registerSchema, loginSchema } = await import("@/lib/auth/schemas"));
 
     const parsed = registerSchema.parse({
@@ -57,7 +62,9 @@ describe("authenticateUser and session lifecycle", () => {
   });
 
   it("rejects a wrong password with the generic message", async () => {
-    const result = await authenticateUser(loginSchema.parse({ email, password: "WrongPassword1!" }));
+    const result = await authenticateUser(
+      loginSchema.parse({ email, password: "WrongPassword1!" }),
+    );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toBe("INVALID");
   });
@@ -106,14 +113,19 @@ describe("authenticateUser and session lifecycle", () => {
     const { hashSessionToken } = await import("@/lib/auth/session-token");
     await checkClient.session.update({
       where: { tokenHash: hashSessionToken(result.token) },
-      data: { createdAt: new Date(Date.now() - 2000), expiresAt: new Date(Date.now() - 1000) },
+      data: {
+        createdAt: new Date(Date.now() - 2000),
+        expiresAt: new Date(Date.now() - 1000),
+      },
     });
 
     const user = await validateSession(result.token);
     expect(user).toBeNull();
 
     // Cleanup actually removed the row, not just rejected the check.
-    const row = await checkClient.session.findUnique({ where: { tokenHash: hashSessionToken(result.token) } });
+    const row = await checkClient.session.findUnique({
+      where: { tokenHash: hashSessionToken(result.token) },
+    });
     expect(row).toBeNull();
   });
 
@@ -145,13 +157,22 @@ describe("authenticateUser and session lifecycle", () => {
     const legacyEmail = "legacy.hash@example.com";
     const legacyHash = await bcrypt.hash(password, 8); // below BCRYPT_WORK_FACTOR
     await checkClient.user.create({
-      data: { name: "Legacy User", email: legacyEmail, passwordHash: legacyHash, role: "STUDENT" },
+      data: {
+        name: "Legacy User",
+        email: legacyEmail,
+        passwordHash: legacyHash,
+        role: "STUDENT",
+      },
     });
 
-    const result = await authenticateUser(loginSchema.parse({ email: legacyEmail, password }));
+    const result = await authenticateUser(
+      loginSchema.parse({ email: legacyEmail, password }),
+    );
     expect(result.ok).toBe(true);
 
-    const row = await checkClient.user.findUniqueOrThrow({ where: { email: legacyEmail } });
+    const row = await checkClient.user.findUniqueOrThrow({
+      where: { email: legacyEmail },
+    });
     expect(bcrypt.getRounds(row.passwordHash)).toBeGreaterThan(8);
     expect(await bcrypt.compare(password, row.passwordHash)).toBe(true);
   });

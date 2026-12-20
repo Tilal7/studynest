@@ -31,7 +31,11 @@ export function RegisterForm() {
         error={state.fieldErrors?.email}
         defaultValue={state.values?.email}
       />
-      <RoleSelect name="role" defaultValue={state.values?.role ?? "STUDENT"} error={state.fieldErrors?.role} />
+      <RoleSelect
+        name="role"
+        defaultValue={state.values?.role ?? "STUDENT"}
+        error={state.fieldErrors?.role}
+      />
       <PasswordField
         name="password"
         label="Password"

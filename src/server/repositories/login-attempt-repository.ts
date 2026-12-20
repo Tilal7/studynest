@@ -3,9 +3,7 @@ import { prisma } from "@/lib/prisma";
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
-export type LockoutStatus =
-  | { locked: false }
-  | { locked: true; retryAfterMs: number };
+export type LockoutStatus = { locked: false } | { locked: true; retryAfterMs: number };
 
 /**
  * Database-backed login throttling, keyed by normalised email.
@@ -37,7 +35,9 @@ export const loginAttemptRepository = {
       const baseCount = !row || lockExpired ? 0 : row.failedAttempts;
       const nextCount = baseCount + 1;
       const shouldLock = nextCount >= MAX_FAILED_ATTEMPTS;
-      const lockedUntil = shouldLock ? new Date(now.getTime() + LOCKOUT_DURATION_MS) : null;
+      const lockedUntil = shouldLock
+        ? new Date(now.getTime() + LOCKOUT_DURATION_MS)
+        : null;
 
       await tx.loginAttempt.upsert({
         where: { identifier },

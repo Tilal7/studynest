@@ -46,7 +46,10 @@ export async function hashPassword(password: string): Promise<string> {
  * short-circuiting to `false`, so a nonexistent-account login takes the
  * same time as a real one.
  */
-export async function verifyPassword(password: string, hash: string | undefined): Promise<boolean> {
+export async function verifyPassword(
+  password: string,
+  hash: string | undefined,
+): Promise<boolean> {
   return bcrypt.compare(password, hash ?? DUMMY_HASH);
 }
 

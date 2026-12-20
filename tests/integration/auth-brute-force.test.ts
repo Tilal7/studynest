@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@prisma/client";
-import { applyMigrations, createTestDatabaseUrl, destroyTestDatabase } from "./helpers/test-db";
+import {
+  applyMigrations,
+  createTestDatabaseUrl,
+  destroyTestDatabase,
+} from "./helpers/test-db";
 
 describe("brute-force login lockout", () => {
   let dbUrl: string;
@@ -48,7 +52,10 @@ describe("brute-force login lockout", () => {
   it("allows the first four failed attempts without locking", async () => {
     const now = new Date("2026-01-01T00:00:00Z");
     for (let i = 0; i < 4; i++) {
-      const result = await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
+      const result = await authenticateUser(
+        loginSchema.parse({ email, password: "wrong" }),
+        now,
+      );
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error).toBe("INVALID");
     }
@@ -59,11 +66,15 @@ describe("brute-force login lockout", () => {
     for (let i = 0; i < 4; i++) {
       await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
     }
-    const fifth = await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
+    const fifth = await authenticateUser(
+      loginSchema.parse({ email, password: "wrong" }),
+      now,
+    );
     expect(fifth.ok).toBe(false);
     if (!fifth.ok) {
       expect(fifth.error).toBe("LOCKED");
-      if (fifth.error === "LOCKED") expect(fifth.message).toContain("Too many failed sign-in attempts");
+      if (fifth.error === "LOCKED")
+        expect(fifth.message).toContain("Too many failed sign-in attempts");
     }
   });
 
@@ -72,9 +83,13 @@ describe("brute-force login lockout", () => {
     for (let i = 0; i < 5; i++) {
       await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
     }
-    const attemptWithCorrectPassword = await authenticateUser(loginSchema.parse({ email, password }), now);
+    const attemptWithCorrectPassword = await authenticateUser(
+      loginSchema.parse({ email, password }),
+      now,
+    );
     expect(attemptWithCorrectPassword.ok).toBe(false);
-    if (!attemptWithCorrectPassword.ok) expect(attemptWithCorrectPassword.error).toBe("LOCKED");
+    if (!attemptWithCorrectPassword.ok)
+      expect(attemptWithCorrectPassword.error).toBe("LOCKED");
   });
 
   it("allows login again once the 15-minute lockout has expired (controlled clock, no real wait)", async () => {
@@ -84,11 +99,17 @@ describe("brute-force login lockout", () => {
     }
 
     const stillLockedAt14Min = new Date(lockTime.getTime() + 14 * 60 * 1000);
-    const stillLocked = await authenticateUser(loginSchema.parse({ email, password }), stillLockedAt14Min);
+    const stillLocked = await authenticateUser(
+      loginSchema.parse({ email, password }),
+      stillLockedAt14Min,
+    );
     expect(stillLocked.ok).toBe(false);
 
     const after15Min = new Date(lockTime.getTime() + 15 * 60 * 1000 + 1000);
-    const afterLockout = await authenticateUser(loginSchema.parse({ email, password }), after15Min);
+    const afterLockout = await authenticateUser(
+      loginSchema.parse({ email, password }),
+      after15Min,
+    );
     expect(afterLockout.ok).toBe(true);
   });
 
@@ -101,7 +122,10 @@ describe("brute-force login lockout", () => {
 
     // Should take a fresh 5 failures to lock again, not continue from 2.
     for (let i = 0; i < 4; i++) {
-      const r = await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
+      const r = await authenticateUser(
+        loginSchema.parse({ email, password: "wrong" }),
+        now,
+      );
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toBe("INVALID");
     }
@@ -118,10 +142,16 @@ describe("brute-force login lockout", () => {
       "Lockout.User@example.com",
     ];
     for (const variant of variants) {
-      const result = await authenticateUser(loginSchema.parse({ email: variant, password: "wrong" }), now);
+      const result = await authenticateUser(
+        loginSchema.parse({ email: variant, password: "wrong" }),
+        now,
+      );
       expect(result.ok).toBe(false);
     }
-    const fifth = await authenticateUser(loginSchema.parse({ email, password: "wrong" }), now);
+    const fifth = await authenticateUser(
+      loginSchema.parse({ email, password: "wrong" }),
+      now,
+    );
     expect(fifth.ok).toBe(false);
     if (!fifth.ok) expect(fifth.error).toBe("LOCKED");
   });
@@ -130,11 +160,17 @@ describe("brute-force login lockout", () => {
     const now = new Date("2026-01-01T00:00:00Z");
     const ghostEmail = "no-such-account@example.com";
     for (let i = 0; i < 4; i++) {
-      const r = await authenticateUser(loginSchema.parse({ email: ghostEmail, password: "wrong" }), now);
+      const r = await authenticateUser(
+        loginSchema.parse({ email: ghostEmail, password: "wrong" }),
+        now,
+      );
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toBe("INVALID");
     }
-    const fifth = await authenticateUser(loginSchema.parse({ email: ghostEmail, password: "wrong" }), now);
+    const fifth = await authenticateUser(
+      loginSchema.parse({ email: ghostEmail, password: "wrong" }),
+      now,
+    );
     expect(fifth.ok).toBe(false);
     if (!fifth.ok) expect(fifth.error).toBe("LOCKED");
   });
@@ -147,13 +183,20 @@ describe("brute-force login lockout", () => {
     // transaction must serialise them so the account locks exactly
     // once, at count 5, not skip past it or double-lock.
     const attempts = await Promise.all(
-      Array.from({ length: 8 }, () => authenticateUser(loginSchema.parse({ email: concurrentEmail, password: "wrong" }), now)),
+      Array.from({ length: 8 }, () =>
+        authenticateUser(
+          loginSchema.parse({ email: concurrentEmail, password: "wrong" }),
+          now,
+        ),
+      ),
     );
 
     const lockedResults = attempts.filter((r) => !r.ok && r.error === "LOCKED");
     expect(lockedResults.length).toBeGreaterThan(0);
 
-    const row = await checkClient.loginAttempt.findUniqueOrThrow({ where: { identifier: concurrentEmail } });
+    const row = await checkClient.loginAttempt.findUniqueOrThrow({
+      where: { identifier: concurrentEmail },
+    });
     expect(row.failedAttempts).toBeGreaterThanOrEqual(5);
     expect(row.lockedUntil).not.toBeNull();
   });
@@ -173,7 +216,10 @@ describe("brute-force login lockout", () => {
 
     // Drive the account to exactly 4 failures first.
     for (let i = 0; i < 4; i++) {
-      await authenticateUser(loginSchema.parse({ email: raceEmail, password: "wrong" }), now);
+      await authenticateUser(
+        loginSchema.parse({ email: raceEmail, password: "wrong" }),
+        now,
+      );
     }
 
     // Now race a correct-password login against a 5th failure.
@@ -184,7 +230,9 @@ describe("brute-force login lockout", () => {
 
     // Whichever order they actually land in, the account must never end
     // up both "locked" and "has an active session issued after the lock".
-    const lockRow = await checkClient.loginAttempt.findUnique({ where: { identifier: raceEmail } });
+    const lockRow = await checkClient.loginAttempt.findUnique({
+      where: { identifier: raceEmail },
+    });
     if (lockRow?.lockedUntil && lockRow.lockedUntil > now) {
       // Locked: the correct-password attempt must not have succeeded.
       expect(correct.ok).toBe(false);

@@ -29,7 +29,9 @@ export default async function AdminDashboardPage() {
             key={stat.label}
             className="rounded-xl border border-border bg-canvas-raised p-5 text-center"
           >
-            <div className="font-heading text-3xl font-bold text-forest">{stat.value}</div>
+            <div className="font-heading text-3xl font-bold text-forest">
+              {stat.value}
+            </div>
             <div className="mt-1 text-sm text-ink-muted">{stat.label}</div>
           </div>
         ))}
@@ -40,10 +42,14 @@ export default async function AdminDashboardPage() {
         <div className="mt-4 flex flex-col gap-3">
           {summary.coursesByCategory.map((entry) => {
             const meta = categoryMeta[entry.category];
-            const widthPercent = summary.totalCourses === 0 ? 0 : (entry.count / summary.totalCourses) * 100;
+            const widthPercent =
+              summary.totalCourses === 0 ? 0 : (entry.count / summary.totalCourses) * 100;
             return (
               <div key={entry.category} className="flex items-center gap-3">
-                <span className="w-32 shrink-0 text-sm font-medium" style={{ color: meta.accent }}>
+                <span
+                  className="w-32 shrink-0 text-sm font-medium"
+                  style={{ color: meta.accent }}
+                >
                   {meta.label}
                 </span>
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-border">
@@ -52,7 +58,9 @@ export default async function AdminDashboardPage() {
                     style={{ width: `${widthPercent}%`, backgroundColor: meta.accent }}
                   />
                 </div>
-                <span className="w-6 shrink-0 text-right text-sm text-ink-muted">{entry.count}</span>
+                <span className="w-6 shrink-0 text-right text-sm text-ink-muted">
+                  {entry.count}
+                </span>
               </div>
             );
           })}

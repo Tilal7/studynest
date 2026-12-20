@@ -35,7 +35,19 @@ async function signOut(page: Page) {
 
 async function registerAndExpectDashboard(
   page: Page,
-  { name, email, password, role, dashboardPath }: { name: string; email: string; password: string; role: "Student" | "Instructor"; dashboardPath: string },
+  {
+    name,
+    email,
+    password,
+    role,
+    dashboardPath,
+  }: {
+    name: string;
+    email: string;
+    password: string;
+    role: "Student" | "Instructor";
+    dashboardPath: string;
+  },
 ) {
   await page.goto("/register");
   await page.getByLabel("Full name").fill(name);
@@ -48,9 +60,13 @@ async function registerAndExpectDashboard(
 }
 
 test.describe("Registration", () => {
-  test("registers a student and lands on My Learning with no console/page errors", async ({ page }) => {
+  test("registers a student and lands on My Learning with no console/page errors", async ({
+    page,
+  }) => {
     const errors: string[] = [];
-    page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
     page.on("pageerror", (err) => errors.push(err.message));
 
     await registerAndExpectDashboard(page, {
@@ -78,7 +94,9 @@ test.describe("Registration", () => {
     await expect(page.getByRole("heading", { name: "My Courses" })).toBeVisible();
   });
 
-  test("shows inline validation without submitting for a mismatched password confirmation", async ({ page }) => {
+  test("shows inline validation without submitting for a mismatched password confirmation", async ({
+    page,
+  }) => {
     const email = uniqueEmail("mismatch");
     await page.goto("/register");
     await page.getByLabel("Full name").fill("Mismatch User");
@@ -91,7 +109,9 @@ test.describe("Registration", () => {
     await expect(page).toHaveURL(/\/register/);
   });
 
-  test("rejects a duplicate email with a clear, field-specific error", async ({ page }) => {
+  test("rejects a duplicate email with a clear, field-specific error", async ({
+    page,
+  }) => {
     const email = uniqueEmail("duplicate");
     await registerAndExpectDashboard(page, {
       name: "First Owner",
@@ -106,7 +126,10 @@ test.describe("Registration", () => {
     await page.goto("/register");
     await page.getByLabel("Full name").fill("Second Owner");
     await page.getByLabel("Email address").fill(email);
-    await page.getByRole("radiogroup", { name: "Account type" }).getByText("Student").click();
+    await page
+      .getByRole("radiogroup", { name: "Account type" })
+      .getByText("Student")
+      .click();
     await page.getByLabel("Password", { exact: true }).fill("AnotherPass123!");
     await page.getByLabel("Confirm password").fill("AnotherPass123!");
     await page.getByRole("button", { name: "Create account" }).click();
@@ -128,7 +151,9 @@ test.describe("Registration", () => {
 });
 
 test.describe("Login", () => {
-  test("logs in with correct credentials and redirects to the right dashboard", async ({ page }) => {
+  test("logs in with correct credentials and redirects to the right dashboard", async ({
+    page,
+  }) => {
     const email = uniqueEmail("login-success");
     await registerAndExpectDashboard(page, {
       name: "Login Success",
@@ -148,7 +173,9 @@ test.describe("Login", () => {
     await expect(page.getByRole("heading", { name: "My Learning" })).toBeVisible();
   });
 
-  test("shows the identical generic error for a wrong password and for a nonexistent account", async ({ page }) => {
+  test("shows the identical generic error for a wrong password and for a nonexistent account", async ({
+    page,
+  }) => {
     const email = uniqueEmail("login-wrong");
     await registerAndExpectDashboard(page, {
       name: "Login Wrong",
@@ -173,7 +200,9 @@ test.describe("Login", () => {
     await expect(page.getByText("Invalid email or password")).toBeVisible();
   });
 
-  test("an already-authenticated user visiting /login is redirected to their dashboard", async ({ page }) => {
+  test("an already-authenticated user visiting /login is redirected to their dashboard", async ({
+    page,
+  }) => {
     await registerAndExpectDashboard(page, {
       name: "Already In",
       email: uniqueEmail("already-logged-in"),
@@ -195,12 +224,16 @@ test.describe("Login", () => {
     });
     await page.reload();
     await expect(page.getByRole("heading", { name: "My Learning" })).toBeVisible();
-    await expect(page.getByText("Refresh User").filter({ visible: true }).first()).toBeVisible();
+    await expect(
+      page.getByText("Refresh User").filter({ visible: true }).first(),
+    ).toBeVisible();
   });
 });
 
 test.describe("Session-aware header", () => {
-  test("shows Sign in / Create account when logged out, and name/role/Sign out when logged in", async ({ page }) => {
+  test("shows Sign in / Create account when logged out, and name/role/Sign out when logged in", async ({
+    page,
+  }) => {
     await page.goto("/");
     await openAccountPanelIfMobile(page);
     await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
@@ -219,8 +252,12 @@ test.describe("Session-aware header", () => {
     // panel, and the dashboard's own greeting) - filter to the one(s)
     // actually visible in the current viewport rather than guessing
     // DOM order with .first()/.last().
-    await expect(page.getByText("Header Check").filter({ visible: true }).first()).toBeVisible();
-    await expect(page.getByText("Student", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(
+      page.getByText("Header Check").filter({ visible: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Student", { exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
     await signOut(page);
@@ -241,7 +278,9 @@ test.describe("Role and route protection", () => {
     await page.waitForURL("**/login");
   });
 
-  test("a student cannot reach /dashboard/courses or /admin by direct URL", async ({ page }) => {
+  test("a student cannot reach /dashboard/courses or /admin by direct URL", async ({
+    page,
+  }) => {
     await registerAndExpectDashboard(page, {
       name: "Student Guard",
       email: uniqueEmail("student-guard"),
@@ -257,7 +296,9 @@ test.describe("Role and route protection", () => {
     await page.waitForURL("**/unauthorized");
   });
 
-  test("an instructor cannot reach /dashboard/learning or /admin by direct URL", async ({ page }) => {
+  test("an instructor cannot reach /dashboard/learning or /admin by direct URL", async ({
+    page,
+  }) => {
     await registerAndExpectDashboard(page, {
       name: "Instructor Guard",
       email: uniqueEmail("instructor-guard"),
@@ -273,7 +314,9 @@ test.describe("Role and route protection", () => {
     await page.waitForURL("**/unauthorized");
   });
 
-  test("/dashboard routes a logged-in user to their own role's dashboard", async ({ page }) => {
+  test("/dashboard routes a logged-in user to their own role's dashboard", async ({
+    page,
+  }) => {
     await registerAndExpectDashboard(page, {
       name: "Router Check",
       email: uniqueEmail("router-check"),
@@ -304,7 +347,10 @@ test.describe("Logout and browser history", () => {
     await expect(page.getByRole("heading", { name: "My Learning" })).not.toBeVisible();
   });
 
-  test("replaying an old session is impossible after logout (cookie is cleared, not just the UI)", async ({ page, context }) => {
+  test("replaying an old session is impossible after logout (cookie is cleared, not just the UI)", async ({
+    page,
+    context,
+  }) => {
     await registerAndExpectDashboard(page, {
       name: "Cookie Replay Check",
       email: uniqueEmail("cookie-replay"),
@@ -330,7 +376,9 @@ test.describe("Logout and browser history", () => {
 });
 
 test.describe("Accessibility and responsive behaviour", () => {
-  test("login form is keyboard-operable with visible focus and ARIA-labelled fields", async ({ page }) => {
+  test("login form is keyboard-operable with visible focus and ARIA-labelled fields", async ({
+    page,
+  }) => {
     await page.goto("/login");
     await page.getByLabel("Email address").focus();
     await page.keyboard.type("keyboard-test@example.com");
@@ -344,7 +392,9 @@ test.describe("Accessibility and responsive behaviour", () => {
     await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   });
 
-  test("register and login pages have no horizontal overflow on mobile", async ({ page }) => {
+  test("register and login pages have no horizontal overflow on mobile", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     for (const path of ["/login", "/register"]) {
       await page.goto(path);

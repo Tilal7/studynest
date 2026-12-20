@@ -28,7 +28,13 @@ export async function registerAction(
     const fieldErrors: RegisterFormState["fieldErrors"] = {};
     for (const issue of parsed.error.issues) {
       const key = issue.path[0];
-      if (key === "name" || key === "email" || key === "password" || key === "confirmPassword" || key === "role") {
+      if (
+        key === "name" ||
+        key === "email" ||
+        key === "password" ||
+        key === "confirmPassword" ||
+        key === "role"
+      ) {
         fieldErrors[key] = issue.message;
       }
     }

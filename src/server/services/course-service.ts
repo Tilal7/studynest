@@ -38,7 +38,9 @@ export type InstructorCourseSummary = {
 };
 
 /** Only ever returns courses owned by `instructorId` - must be sourced from the verified session, never a route param or form field. */
-export async function getCoursesForInstructor(instructorId: string): Promise<InstructorCourseSummary[]> {
+export async function getCoursesForInstructor(
+  instructorId: string,
+): Promise<InstructorCourseSummary[]> {
   const courses = await courseRepository.findByInstructor(instructorId);
 
   return courses.map((course) => ({

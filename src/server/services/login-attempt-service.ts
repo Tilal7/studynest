@@ -3,9 +3,15 @@ import {
   type LockoutStatus,
 } from "@/server/repositories/login-attempt-repository";
 
-export { MAX_FAILED_ATTEMPTS, LOCKOUT_DURATION_MS } from "@/server/repositories/login-attempt-repository";
+export {
+  MAX_FAILED_ATTEMPTS,
+  LOCKOUT_DURATION_MS,
+} from "@/server/repositories/login-attempt-repository";
 
-export async function checkLockout(identifier: string, now?: Date): Promise<LockoutStatus> {
+export async function checkLockout(
+  identifier: string,
+  now?: Date,
+): Promise<LockoutStatus> {
   return loginAttemptRepository.checkLockout(identifier, now);
 }
 

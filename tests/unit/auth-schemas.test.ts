@@ -29,7 +29,10 @@ describe("registerSchema", () => {
   });
 
   it("rejects an invalid email", () => {
-    const result = registerSchema.safeParse({ ...validRegistration, email: "not-an-email" });
+    const result = registerSchema.safeParse({
+      ...validRegistration,
+      email: "not-an-email",
+    });
     expect(result.success).toBe(false);
   });
 
@@ -62,7 +65,11 @@ describe("registerSchema", () => {
 
   it("accepts a password at exactly 72 bytes", () => {
     const password = "a".repeat(72);
-    const result = registerSchema.safeParse({ ...validRegistration, password, confirmPassword: password });
+    const result = registerSchema.safeParse({
+      ...validRegistration,
+      password,
+      confirmPassword: password,
+    });
     expect(result.success).toBe(true);
   });
 
@@ -79,7 +86,10 @@ describe("registerSchema", () => {
 
 describe("loginSchema", () => {
   it("accepts valid credentials and normalises the email", () => {
-    const result = loginSchema.safeParse({ email: " Test@Example.com ", password: "anything" });
+    const result = loginSchema.safeParse({
+      email: " Test@Example.com ",
+      password: "anything",
+    });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.email).toBe("test@example.com");
@@ -92,7 +102,10 @@ describe("loginSchema", () => {
   });
 
   it("rejects an excessively long password input", () => {
-    const result = loginSchema.safeParse({ email: "test@example.com", password: "a".repeat(500) });
+    const result = loginSchema.safeParse({
+      email: "test@example.com",
+      password: "a".repeat(500),
+    });
     expect(result.success).toBe(false);
   });
 });
