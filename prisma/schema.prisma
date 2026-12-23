@@ -29,6 +29,16 @@ enum Level {
   ADVANCED
 }
 
+// DRAFT courses are only visible to their owning instructor and
+// administrators (src/server/auth/course-authorization.ts). New courses
+// always start as DRAFT (see the Prisma-level @default below) - the Day 3
+// migration backfills pre-existing (Day 1 seeded) rows to PUBLISHED as a
+// one-time historical fact, not as an ongoing default. See docs/DATABASE.md.
+enum PublicationStatus {
+  DRAFT
+  PUBLISHED
+}
+
 model User {
   id           String   @id @default(cuid())
   name         String
@@ -85,6 +95,8 @@ model Course {
   level       Level
   priceCents  Int      @default(0)
   instructorId String
+  status      PublicationStatus @default(DRAFT)
+  publishedAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -95,6 +107,7 @@ model Course {
   @@index([instructorId])
   @@index([category])
   @@index([level])
+  @@index([status])
   @@map("courses")
 }
 

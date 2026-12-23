@@ -467,38 +467,43 @@ async function main() {
       throw new Error(`Unknown instructor email in seed data: ${course.instructorEmail}`);
     }
 
-    const record = await prisma.course.upsert({
+    // Create-if-missing only, never update: once a Day 3 instructor can
+    // edit a course's fields, lessons, or publication state through the
+    // app, this seed fixture is no longer authoritative over it. An
+    // existing row - however it's since been changed by the app - is
+    // left completely untouched on every rerun, exactly like
+    // `upsertSeedUser` already does for accounts. These six fixtures are
+    // explicitly PUBLISHED on first creation (they were StudyNest's
+    // original, always-public Day 1 catalogue) - see docs/DATABASE.md
+    // "Publication state migration".
+    const existingCourse = await prisma.course.findUnique({
       where: { slug: course.slug },
-      update: {
-        title: course.title,
-        description: course.description,
-        category: course.category,
-        level: course.level,
-        priceCents: course.priceCents,
-        instructorId,
-      },
-      create: {
-        title: course.title,
-        slug: course.slug,
-        description: course.description,
-        category: course.category,
-        level: course.level,
-        priceCents: course.priceCents,
-        instructorId,
-      },
     });
+    const record =
+      existingCourse ??
+      (await prisma.course.create({
+        data: {
+          title: course.title,
+          slug: course.slug,
+          description: course.description,
+          category: course.category,
+          level: course.level,
+          priceCents: course.priceCents,
+          instructorId,
+          status: "PUBLISHED",
+          publishedAt: new Date(),
+        },
+      }));
     courseIds.set(course.slug, record.id);
 
     for (const [index, lesson] of course.lessons.entries()) {
       const position = index + 1;
-      await prisma.lesson.upsert({
+      const existingLesson = await prisma.lesson.findUnique({
         where: { courseId_position: { courseId: record.id, position } },
-        update: {
-          title: lesson.title,
-          content: lesson.content,
-          videoUrl: lesson.videoUrl,
-        },
-        create: {
+      });
+      if (existingLesson) continue;
+      await prisma.lesson.create({
+        data: {
           title: lesson.title,
           content: lesson.content,
           videoUrl: lesson.videoUrl,
