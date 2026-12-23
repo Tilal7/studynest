@@ -9,6 +9,7 @@ export function TextField({
   autoComplete,
   error,
   defaultValue,
+  required = true,
 }: {
   name: string;
   label: string;
@@ -16,6 +17,7 @@ export function TextField({
   autoComplete?: string;
   error?: string;
   defaultValue?: string;
+  required?: boolean;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
@@ -24,13 +26,14 @@ export function TextField({
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
+        {!required && <span className="font-normal text-ink-muted"> (optional)</span>}
       </label>
       <input
         id={id}
         name={name}
         type={type}
         autoComplete={autoComplete}
-        required
+        required={required}
         aria-invalid={error ? "true" : undefined}
         aria-describedby={error ? errorId : undefined}
         defaultValue={defaultValue}
