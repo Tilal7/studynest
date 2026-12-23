@@ -479,6 +479,7 @@ async function main() {
     const existingCourse = await prisma.course.findUnique({
       where: { slug: course.slug },
     });
+    const isNewCourse = !existingCourse;
     const record =
       existingCourse ??
       (await prisma.course.create({
@@ -496,24 +497,34 @@ async function main() {
       }));
     courseIds.set(course.slug, record.id);
 
-    for (const [index, lesson] of course.lessons.entries()) {
-      const position = index + 1;
-      const existingLesson = await prisma.lesson.findUnique({
-        where: { courseId_position: { courseId: record.id, position } },
-      });
-      if (existingLesson) continue;
-      await prisma.lesson.create({
-        data: {
-          title: lesson.title,
-          content: lesson.content,
-          videoUrl: lesson.videoUrl,
-          position,
-          courseId: record.id,
-        },
-      });
+    // Lessons are only ever seeded at the moment their course is first
+    // created, never per-lesson-position on every rerun. Checking each
+    // position individually (as an earlier version of this script did)
+    // meant that if an instructor later deleted a seeded lesson, the
+    // *next* reseed would recreate it at that same position - silently
+    // undoing a real, intentional instructor action. Scoping lesson
+    // creation to "this course is brand new" instead means an existing
+    // course's lessons - whatever an instructor has since done to them,
+    // including deleting one - are never touched again.
+    if (isNewCourse) {
+      for (const [index, lesson] of course.lessons.entries()) {
+        await prisma.lesson.create({
+          data: {
+            title: lesson.title,
+            content: lesson.content,
+            videoUrl: lesson.videoUrl,
+            position: index + 1,
+            courseId: record.id,
+          },
+        });
+      }
     }
   }
 
+  // Same create-if-missing principle for enrolments: a student's real
+  // progress on a seeded course is never reset back to the fixture
+  // value on rerun. Only a genuinely new enrolment (student+course pair
+  // that doesn't exist yet) is created.
   for (const enrollment of enrollments) {
     const studentId = studentRecords.get(normalizeEmail(enrollment.studentEmail));
     const courseId = courseIds.get(enrollment.courseSlug);
@@ -523,11 +534,14 @@ async function main() {
       );
     }
 
-    await prisma.enrollment.upsert({
+    const existingEnrollment = await prisma.enrollment.findUnique({
       where: { studentId_courseId: { studentId, courseId } },
-      update: { progress: enrollment.progress },
-      create: { studentId, courseId, progress: enrollment.progress },
     });
+    if (!existingEnrollment) {
+      await prisma.enrollment.create({
+        data: { studentId, courseId, progress: enrollment.progress },
+      });
+    }
   }
 
   const counts = {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { Category, Level, PrismaClient, Role } from "@prisma/client";
+import { Category, Level, PrismaClient, PublicationStatus, Role } from "@prisma/client";
 import {
   applyMigrations,
   createTestDatabaseUrl,
@@ -74,6 +74,11 @@ describe("data-layer ownership scoping", () => {
           level: Level.BEGINNER,
           priceCents: 1000,
           instructorId: instructorAId,
+          // getEnrollmentsForStudent() is PUBLISHED-only as of Day 3 - a
+          // fixture created without this would default to DRAFT and
+          // silently vanish from the enrolment-visibility assertion below.
+          status: PublicationStatus.PUBLISHED,
+          publishedAt: new Date(),
         },
       }),
       setupClient.course.create({
@@ -85,6 +90,8 @@ describe("data-layer ownership scoping", () => {
           level: Level.BEGINNER,
           priceCents: 2000,
           instructorId: instructorBId,
+          status: PublicationStatus.PUBLISHED,
+          publishedAt: new Date(),
         },
       }),
     ]);

@@ -53,14 +53,38 @@ export const lessonRepository = {
     });
   },
 
-  async create(data: {
-    title: string;
-    content: string;
-    videoUrl?: string;
-    position: number;
-    courseId: string;
-  }): Promise<LessonRow> {
-    return prisma.lesson.create({ data, select: lessonSelect });
+  /**
+   * Appends a new lesson at the end of a course, computing its position
+   * and inserting it in one transaction - not a separate "read the
+   * current max" call followed by a separate `create`. Two concurrent
+   * append requests for the *same* course would otherwise both read the
+   * same max and both try to insert the same next position, with the
+   * loser hitting the `@@unique([courseId, position])` constraint as a
+   * raw error. Wrapping both steps in a single `$transaction` relies on
+   * the same serialization the login-attempt lockout logic already
+   * depends on (`login-attempt-repository.ts` - short transactions,
+   * SQLite's busy-timeout queues the second one rather than
+   * interleaving it): the second transaction's read of "current max"
+   * only happens after the first has fully committed, so it always
+   * sees the lesson the first one just added.
+   */
+  async createAppended(
+    courseId: string,
+    data: { title: string; content: string; videoUrl?: string },
+  ): Promise<LessonRow> {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.lesson.findMany({
+        where: { courseId },
+        select: { position: true },
+      });
+      const nextPosition =
+        existing.reduce((max, lesson) => Math.max(max, lesson.position), 0) + 1;
+
+      return tx.lesson.create({
+        data: { ...data, position: nextPosition, courseId },
+        select: lessonSelect,
+      });
+    });
   },
 
   async updateInCourse(

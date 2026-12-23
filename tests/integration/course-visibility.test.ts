@@ -19,6 +19,7 @@ describe("publication visibility", () => {
   let setupClient: PrismaClient;
   let courseService: typeof import("@/server/services/course-service");
   let lessonService: typeof import("@/server/services/lesson-service");
+  let enrollmentService: typeof import("@/server/services/enrollment-service");
 
   let owner: SafeUser;
   let otherInstructor: SafeUser;
@@ -93,6 +94,7 @@ describe("publication visibility", () => {
 
     courseService = await import("@/server/services/course-service");
     lessonService = await import("@/server/services/lesson-service");
+    enrollmentService = await import("@/server/services/enrollment-service");
   });
 
   afterAll(async () => {
@@ -279,5 +281,37 @@ describe("publication visibility", () => {
     await expect(
       lessonService.getLessonsForActor(course.slug, null),
     ).rejects.toMatchObject({ code: "COURSE_NOT_FOUND" });
+  });
+
+  it("an enrolled student loses sight of a course on their own dashboard once it's unpublished, and it reappears if republished", async () => {
+    const course = await courseService.createCourse(owner, {
+      ...baseInput,
+      title: "Course A Student Is Enrolled In",
+    });
+    await courseService.setCoursePublication(owner, course.slug, "PUBLISH");
+
+    await setupClient.enrollment.create({
+      data: { studentId: student.id, courseId: course.id, progress: 50 },
+    });
+
+    const beforeUnpublish = await enrollmentService.getEnrollmentsForStudent(student.id);
+    expect(beforeUnpublish.some((e) => e.course.slug === course.slug)).toBe(true);
+
+    await courseService.setCoursePublication(owner, course.slug, "UNPUBLISH");
+
+    const afterUnpublish = await enrollmentService.getEnrollmentsForStudent(student.id);
+    expect(afterUnpublish.some((e) => e.course.slug === course.slug)).toBe(false);
+
+    // The enrolment row itself (and the student's progress) is preserved,
+    // not deleted - it's excluded from this read, not destroyed.
+    const rawRow = await setupClient.enrollment.findFirst({
+      where: { studentId: student.id, courseId: course.id },
+    });
+    expect(rawRow).not.toBeNull();
+    expect(rawRow?.progress).toBe(50);
+
+    await courseService.setCoursePublication(owner, course.slug, "PUBLISH");
+    const afterRepublish = await enrollmentService.getEnrollmentsForStudent(student.id);
+    expect(afterRepublish.some((e) => e.course.slug === course.slug)).toBe(true);
   });
 });

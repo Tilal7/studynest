@@ -188,6 +188,41 @@ describe("lesson management and atomic reordering", () => {
     expect(stillThere).toHaveLength(1);
   });
 
+  it("concurrent lesson creation on the same course never assigns a duplicate position, and every request still succeeds", async () => {
+    const course = await courseService.createCourse(instructorA, {
+      title: "Concurrent Lesson Creation Course",
+      description:
+        "A course used only to verify concurrent lesson appends are serialised.",
+      category: Category.DEVELOPMENT,
+      level: Level.BEGINNER,
+      priceCents: 1000,
+    });
+
+    const COUNT = 8;
+    const created = await Promise.all(
+      Array.from({ length: COUNT }, (_, i) =>
+        lessonService.createLesson(instructorA, course.slug, {
+          title: `Concurrent Lesson ${i + 1}`,
+          content: `Content for concurrently-created lesson number ${i + 1}.`,
+          videoUrl: undefined,
+        }),
+      ),
+    );
+
+    // All 8 requests succeeded (none crashed on a unique-constraint
+    // collision) and ended up with 8 distinct, sequential positions.
+    const positions = created.map((lesson) => lesson.position).sort((a, b) => a - b);
+    expect(positions).toEqual(Array.from({ length: COUNT }, (_, i) => i + 1));
+
+    // And a fresh read confirms the database agrees - not just the
+    // individually-returned values.
+    const { lessons } = await lessonService.getLessonsForActor(course.slug, instructorA);
+    const freshPositions = (lessons as { position: number }[])
+      .map((l) => l.position)
+      .sort((a, b) => a - b);
+    expect(freshPositions).toEqual(Array.from({ length: COUNT }, (_, i) => i + 1));
+  });
+
   describe("atomic reorder", () => {
     it("swaps two lessons' positions", async () => {
       const { course, lessons } = await createCourseWithLessons(

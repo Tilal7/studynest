@@ -105,16 +105,10 @@ export async function createLesson(
   const writer = requireWriteActor(actor);
   const course = await resolveCourseForWrite(courseSlug, writer);
 
-  const existing = await lessonRepository.findByCourse(course.id);
-  const nextPosition =
-    existing.reduce((max, lesson) => Math.max(max, lesson.position), 0) + 1;
-
-  const created = await lessonRepository.create({
+  const created = await lessonRepository.createAppended(course.id, {
     title: input.title,
     content: input.content,
     videoUrl: input.videoUrl,
-    position: nextPosition,
-    courseId: course.id,
   });
   return toLessonDTO(created);
 }
