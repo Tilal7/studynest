@@ -125,9 +125,9 @@ bare `200` masking a failed operation - a failure is always a
 | Actor              | Can do                                                                                                                                                                                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Guest (no session) | Read published course summaries/details and lesson outlines. Any write → `401`.                                                                                                                                                                                                                  |
-| Student            | Same reads as a guest. Any write → `403`. (Enrolment-gated full lesson content is Day 4 - see §15.)                                                                                                                                                                                              |
+| Student            | Same reads as a guest. Any write → `403`. (Enrolment-gated full lesson content is Day 4 - see §10.)                                                                                                                                                                                              |
 | Instructor         | Create courses under their own identity. Read/manage their **own** courses (draft or published) and their lessons. Read published courses/outlines from everyone else, same as a guest. Writing to another instructor's course → `404` if it's their draft, `403` if it's published (see below). |
-| Administrator      | Read and manage **every** course and lesson, draft or published. Cannot create a course under their own session (see §8) - only instructors author new courses.                                                                                                                                  |
+| Administrator      | Read and manage **every** course and lesson, draft or published. Cannot create a course under their own session (see §14) - only instructors author new courses.                                                                                                                                 |
 
 **Why a non-owner's denial is sometimes 404 and sometimes 403** (the
 one subtle rule in this table, confirmed with an advisor review before
@@ -272,12 +272,19 @@ Fictional reviewer accounts (never real credentials - see
 
 ## 12. Endpoints
 
+Every endpoint below follows the same structure: purpose, access/
+ownership, parameters and request fields, one example request, the
+**actual** example success response (not a prose description of its
+shape), and every status code the endpoint can actually return with
+the condition that produces it.
+
 ### `GET /api/courses`
 
 Public catalogue - published courses only.
 
-- **Access**: public.
+- **Access**: public. No ownership check (nothing here is owner-scoped).
 - **Query parameters**: `category` (`DEVELOPMENT`\|`DESIGN`\|`DATA_SCIENCE`, optional), `level` (`BEGINNER`\|`INTERMEDIATE`\|`ADVANCED`, optional).
+- **Request fields**: none (GET).
 
 ```bash
 curl "http://localhost:3000/api/courses?category=DESIGN&level=BEGINNER"
@@ -289,30 +296,34 @@ curl "http://localhost:3000/api/courses?category=DESIGN&level=BEGINNER"
   "data": {
     "courses": [
       {
-        "id": "...",
-        "title": "...",
-        "slug": "...",
-        "description": "...",
+        "id": "cm3abc123",
+        "title": "The Principles of Visual Design",
+        "slug": "the-principles-of-visual-design",
+        "description": "The vocabulary and judgement behind interfaces that feel intentional.",
         "category": "DESIGN",
         "level": "BEGINNER",
         "priceCents": 3900,
-        "instructorName": "...",
+        "instructorName": "Marcus Ferreira",
         "lessonCount": 5,
-        "createdAt": "..."
+        "createdAt": "2026-12-19T15:46:28.233Z"
       }
     ]
   }
 }
 ```
 
-Invalid filter value → `400 INVALID_REQUEST`.
+| Status | Code              | When                                                                  |
+| ------ | ----------------- | --------------------------------------------------------------------- |
+| 200    | -                 | Always, on success (including an empty `courses: []` for no matches). |
+| 400    | `INVALID_REQUEST` | `category` or `level` is present but not one of the listed values.    |
 
 ### `POST /api/courses`
 
 Creates a new `DRAFT` course owned by the authenticated instructor.
 
-- **Access**: `INSTRUCTOR` only (not even an admin - see §6).
-- **Body**: `title` (string, 5-100 chars, trimmed), `description` (string, 20-2000 chars), `category`, `level`, `priceCents` (integer cents, 0-1,000,000). No other field is accepted - `instructorId`, `status`, `id`, `publishedAt`, etc. all fail validation (`.strict()` schema) rather than being silently dropped.
+- **Access**: `INSTRUCTOR` only (not even an admin - see §14).
+- **Ownership**: the created course is owned by whoever is authenticated; there is no way to specify a different owner.
+- **Request fields**: `title` (string, 5-100 chars, trimmed), `description` (string, 20-2000 chars), `category` (`DEVELOPMENT`\|`DESIGN`\|`DATA_SCIENCE`), `level` (`BEGINNER`\|`INTERMEDIATE`\|`ADVANCED`), `priceCents` (integer, 0-1,000,000). No other field is accepted - `instructorId`, `status`, `id`, `publishedAt`, etc. all fail validation (`.strict()` schema) rather than being silently dropped.
 
 ```bash
 curl -X POST http://localhost:3000/api/courses \
@@ -324,29 +335,71 @@ curl -X POST http://localhost:3000/api/courses \
 {
   "success": true,
   "data": {
-    "id": "...",
+    "id": "cm3def456",
     "title": "Modern CSS Layout",
     "slug": "modern-css-layout",
+    "description": "A practical course on Flexbox and Grid for real layouts.",
+    "category": "DEVELOPMENT",
+    "level": "INTERMEDIATE",
+    "priceCents": 4900,
+    "instructorId": "cm3ghi789",
+    "instructorName": "Hannah Whitfield",
+    "lessonCount": 0,
     "status": "DRAFT",
     "publishedAt": null,
-    "...": "..."
+    "createdAt": "2026-12-23T14:02:11.000Z",
+    "updatedAt": "2026-12-23T14:02:11.000Z"
   }
 }
 ```
 
-`401` (no session), `403` (student, or an admin trying to create),
-`400` (validation).
+| Status | Code               | When                                                                                       |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------ |
+| 201    | -                  | Course created.                                                                            |
+| 400    | `VALIDATION_ERROR` | A field is missing, out of range, or an unexpected field (e.g. `instructorId`) is present. |
+| 400    | `INVALID_REQUEST`  | Malformed JSON, wrong Content-Type, or body too large.                                     |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                   |
+| 403    | `FORBIDDEN`        | Caller is a student, or an admin (admins don't author courses - §14).                      |
+| 403    | `FORBIDDEN`        | Missing/mismatched `Origin` header (§4).                                                   |
+| 409    | `CONFLICT`         | Exhausted 25 slug-collision retry attempts (practically never).                            |
 
 ### `GET /api/courses/[slug]`
 
 Course detail, shaped by the actor's permissions (§6, §7).
 
+- **Access**: public for a published course; owner or admin for a draft.
+- **Path parameters**: `slug`.
+
 ```bash
 curl http://localhost:3000/api/courses/modern-css-layout
 ```
 
-`200` with the full `CourseDetailDTO` if visible; `404 COURSE_NOT_FOUND`
-if it doesn't exist or is a draft this actor can't see.
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cm3def456",
+    "title": "Modern CSS Layout",
+    "slug": "modern-css-layout",
+    "description": "A practical course on Flexbox and Grid for real layouts.",
+    "category": "DEVELOPMENT",
+    "level": "INTERMEDIATE",
+    "priceCents": 4900,
+    "instructorId": "cm3ghi789",
+    "instructorName": "Hannah Whitfield",
+    "lessonCount": 2,
+    "status": "PUBLISHED",
+    "publishedAt": "2026-12-23T14:05:00.000Z",
+    "createdAt": "2026-12-23T14:02:11.000Z",
+    "updatedAt": "2026-12-23T14:05:00.000Z"
+  }
+}
+```
+
+| Status | Code               | When                                                        |
+| ------ | ------------------ | ----------------------------------------------------------- |
+| 200    | -                  | Course is published, or the actor is its owner or an admin. |
+| 404    | `COURSE_NOT_FOUND` | No such slug, or it's a draft this actor can't see (§6).    |
 
 ### `PATCH /api/courses/[slug]`
 
@@ -354,7 +407,7 @@ Updates permitted fields on an authorised course. Omitted fields are
 left unchanged; the slug, status, and ownership are never touched here.
 
 - **Access**: the owning instructor, or any admin.
-- **Body**: any non-empty subset of `title`, `description`, `category`, `level`, `priceCents`. An empty body → `400`.
+- **Request fields**: any non-empty subset of `title`, `description`, `category`, `level`, `priceCents` (same validation as creation).
 
 ```bash
 curl -X PATCH http://localhost:3000/api/courses/modern-css-layout \
@@ -362,8 +415,36 @@ curl -X PATCH http://localhost:3000/api/courses/modern-css-layout \
   -d '{"priceCents":5900}'
 ```
 
-`404` (non-owner, draft) / `403` (non-owner, published) / `401` (no
-session) / `400` (empty body or invalid field).
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cm3def456",
+    "title": "Modern CSS Layout",
+    "slug": "modern-css-layout",
+    "description": "A practical course on Flexbox and Grid for real layouts.",
+    "category": "DEVELOPMENT",
+    "level": "INTERMEDIATE",
+    "priceCents": 5900,
+    "instructorId": "cm3ghi789",
+    "instructorName": "Hannah Whitfield",
+    "lessonCount": 2,
+    "status": "PUBLISHED",
+    "publishedAt": "2026-12-23T14:05:00.000Z",
+    "createdAt": "2026-12-23T14:02:11.000Z",
+    "updatedAt": "2026-12-23T14:10:00.000Z"
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                                     |
+| ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Updated.                                                                                                                                 |
+| 400    | `VALIDATION_ERROR` | Empty body, or a submitted field fails its constraint.                                                                                   |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                                 |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is **published** (§6); or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such slug; or a non-owning instructor and the course is a **draft** (concealed - §6).                                                 |
+| 409    | `CONFLICT`         | The course was deleted or reassigned between authorization and the write (rare).                                                         |
 
 ### `DELETE /api/courses/[slug]`
 
@@ -372,24 +453,61 @@ enrolment records** at the database level (the existing Day 1
 relational rule, unchanged) - the instructor UI's confirmation dialog
 states this explicitly before the request is ever sent.
 
+- **Access**: the owning instructor, or any admin.
+
 ```bash
 curl -X DELETE http://localhost:3000/api/courses/modern-css-layout \
   -H "Cookie: studynest_session=..." -H "Origin: http://localhost:3000"
 ```
 
-`200` with `{ "slug": "modern-css-layout" }`. Same ownership rules as
-`PATCH`.
+```json
+{
+  "success": true,
+  "data": { "slug": "modern-css-layout" }
+}
+```
+
+| Status | Code               | When                                                                                                                            |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Deleted.                                                                                                                        |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such slug; or a non-owning instructor and the course is a draft.                                                             |
+| 409    | `CONFLICT`         | Already deleted/reassigned by someone else moments earlier.                                                                     |
 
 ### `PATCH /api/courses/[slug]/publication`
 
 Publishes or unpublishes an authorised course.
 
-- **Body**: `{ "action": "PUBLISH" }` or `{ "action": "UNPUBLISH" }`.
+- **Access**: the owning instructor, or any admin.
+- **Request fields**: `action` - `"PUBLISH"` or `"UNPUBLISH"`.
 
 ```bash
 curl -X PATCH http://localhost:3000/api/courses/modern-css-layout/publication \
   -H "Cookie: studynest_session=..." -H "Content-Type: application/json" -H "Origin: http://localhost:3000" \
   -d '{"action":"PUBLISH"}'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cm3def456",
+    "title": "Modern CSS Layout",
+    "slug": "modern-css-layout",
+    "description": "A practical course on Flexbox and Grid for real layouts.",
+    "category": "DEVELOPMENT",
+    "level": "INTERMEDIATE",
+    "priceCents": 5900,
+    "instructorId": "cm3ghi789",
+    "instructorName": "Hannah Whitfield",
+    "lessonCount": 2,
+    "status": "PUBLISHED",
+    "publishedAt": "2026-12-23T14:15:00.000Z",
+    "createdAt": "2026-12-23T14:02:11.000Z",
+    "updatedAt": "2026-12-23T14:15:00.000Z"
+  }
+}
 ```
 
 Publishing sets `publishedAt` to now; unpublishing clears it to `null`.
@@ -399,30 +517,76 @@ a no-op on `status`. No minimum-lesson-count or other invented
 prerequisite is enforced (deliberately - see `docs/QA_REPORT.md` for
 why this scope was kept to exactly what the assignment asked for).
 
+| Status | Code               | When                                                                                                                            |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Transition applied.                                                                                                             |
+| 400    | `VALIDATION_ERROR` | `action` missing or not one of the two literal values.                                                                          |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such slug; or a non-owning instructor and the course is a draft.                                                             |
+| 409    | `CONFLICT`         | Changed/removed between authorization and the write.                                                                            |
+
 ### `GET /api/courses/[slug]/lessons`
 
 Lesson list, shaped by the actor's permissions (§7).
+
+- **Access**: same visibility as the parent course (§6).
 
 ```bash
 curl http://localhost:3000/api/courses/modern-css-layout/lessons
 ```
 
+Outline-only response (guest, student, or a non-owning instructor):
+
 ```json
 {
   "success": true,
-  "data": { "lessons": [{ "id": "...", "title": "Flexbox Basics", "position": 1 }] }
+  "data": {
+    "lessons": [
+      { "id": "cm3lsn001", "title": "Flexbox Basics", "position": 1 },
+      { "id": "cm3lsn002", "title": "CSS Grid for Complex Layouts", "position": 2 }
+    ]
+  }
 }
 ```
 
-(Outline-only shape shown; the owner/admin response additionally
-includes `content`, `videoUrl`, `courseId`, timestamps.)
+Full response (the owning instructor, or an admin) - same request,
+authenticated as the owner:
+
+```json
+{
+  "success": true,
+  "data": {
+    "lessons": [
+      {
+        "id": "cm3lsn001",
+        "title": "Flexbox Basics",
+        "content": "An introduction to the flex container and item model.",
+        "videoUrl": null,
+        "position": 1,
+        "courseId": "cm3def456",
+        "createdAt": "2026-12-23T14:06:00.000Z",
+        "updatedAt": "2026-12-23T14:06:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+| Status | Code               | When                                                       |
+| ------ | ------------------ | ---------------------------------------------------------- |
+| 200    | -                  | Course is visible to this actor (outline or full, per §7). |
+| 404    | `COURSE_NOT_FOUND` | Parent course doesn't exist or is a concealed draft.       |
 
 ### `POST /api/courses/[slug]/lessons`
 
 Creates a lesson in an authorised course, appended at the end - the
-server derives `position`, never the client.
+server derives `position` inside one transaction with the insert
+itself, never from the client, and never racily under concurrent
+requests (§13 below).
 
-- **Body**: `title` (3-150 chars), `content` (10-20,000 chars), `videoUrl` (optional; `http`/`https` only - `javascript:`, `file:`, and every other scheme are rejected, since this value is only ever rendered as a link/`src` on the client and the server never fetches it).
+- **Access**: the owning instructor, or any admin.
+- **Request fields**: `title` (3-150 chars), `content` (10-20,000 chars), `videoUrl` (optional; `http`/`https` only - `javascript:`, `file:`, and every other scheme are rejected, since this value is only ever rendered as a link/`src` on the client and the server never fetches it).
 
 ```bash
 curl -X POST http://localhost:3000/api/courses/modern-css-layout/lessons \
@@ -430,7 +594,29 @@ curl -X POST http://localhost:3000/api/courses/modern-css-layout/lessons \
   -d '{"title":"Flexbox Basics","content":"An introduction to the flex container and item model."}'
 ```
 
-`201` with the created lesson.
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cm3lsn001",
+    "title": "Flexbox Basics",
+    "content": "An introduction to the flex container and item model.",
+    "videoUrl": null,
+    "position": 1,
+    "courseId": "cm3def456",
+    "createdAt": "2026-12-23T14:06:00.000Z",
+    "updatedAt": "2026-12-23T14:06:00.000Z"
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                            |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 201    | -                  | Lesson created at the end of the course.                                                                                        |
+| 400    | `VALIDATION_ERROR` | A field is missing, out of range, or `videoUrl` uses a disallowed scheme.                                                       |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such course slug; or a non-owning instructor and it's a draft.                                                               |
 
 ### `PATCH /api/courses/[slug]/lessons/[lessonId]`
 
@@ -441,20 +627,63 @@ combining an instructor's own course slug with a lesson id that
 actually belongs to a different course resolves to `404
 LESSON_NOT_FOUND`, not a successful edit of someone else's lesson.
 
+- **Access**: the owning instructor, or any admin.
+- **Request fields**: any non-empty subset of `title`, `content`, `videoUrl`.
+
 ```bash
-curl -X PATCH http://localhost:3000/api/courses/modern-css-layout/lessons/<lessonId> \
+curl -X PATCH http://localhost:3000/api/courses/modern-css-layout/lessons/cm3lsn001 \
   -H "Cookie: studynest_session=..." -H "Content-Type: application/json" -H "Origin: http://localhost:3000" \
   -d '{"title":"Flexbox Basics (Updated)"}'
 ```
 
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cm3lsn001",
+    "title": "Flexbox Basics (Updated)",
+    "content": "An introduction to the flex container and item model.",
+    "videoUrl": null,
+    "position": 1,
+    "courseId": "cm3def456",
+    "createdAt": "2026-12-23T14:06:00.000Z",
+    "updatedAt": "2026-12-23T14:20:00.000Z"
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                            |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Updated.                                                                                                                        |
+| 400    | `VALIDATION_ERROR` | Empty body, or a field fails its constraint.                                                                                    |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such course slug; or a non-owning instructor and it's a draft.                                                               |
+| 404    | `LESSON_NOT_FOUND` | The lesson id doesn't exist in **this** course - including a real lesson id that belongs to a different course.                 |
+
 ### `DELETE /api/courses/[slug]/lessons/[lessonId]`
 
+- **Access**: the owning instructor, or any admin.
+
 ```bash
-curl -X DELETE http://localhost:3000/api/courses/modern-css-layout/lessons/<lessonId> \
+curl -X DELETE http://localhost:3000/api/courses/modern-css-layout/lessons/cm3lsn001 \
   -H "Cookie: studynest_session=..." -H "Origin: http://localhost:3000"
 ```
 
-`200` with `{ "lessonId": "..." }`.
+```json
+{
+  "success": true,
+  "data": { "lessonId": "cm3lsn001" }
+}
+```
+
+| Status | Code               | When                                                                                                                            |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Deleted.                                                                                                                        |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request. |
+| 404    | `COURSE_NOT_FOUND` | No such course slug; or a non-owning instructor and it's a draft.                                                               |
+| 404    | `LESSON_NOT_FOUND` | The lesson id doesn't exist in this course.                                                                                     |
 
 ### `PATCH /api/courses/[slug]/lessons/reorder`
 
@@ -462,26 +691,92 @@ Atomically reorders every lesson in an authorised course. See
 `docs/DATABASE.md` "Atomic lesson reordering" for the transactional
 strategy.
 
-- **Body**: `{ "lessonIds": ["id-3", "id-1", "id-2"] }` - the **complete**, exact set of the course's current lesson ids, in the desired final order.
-- **Rejected with `400 INVALID_REQUEST`**: a duplicate id in the list, a missing lesson, or any id that doesn't belong to this course. On rejection, the existing order is **completely unchanged** - the whole operation is one transaction; there is no partial reorder.
+- **Access**: the owning instructor, or any admin.
+- **Request fields**: `lessonIds` - the **complete**, exact set of the course's current lesson ids, as an array, in the desired final order.
 
 ```bash
 curl -X PATCH http://localhost:3000/api/courses/modern-css-layout/lessons/reorder \
   -H "Cookie: studynest_session=..." -H "Content-Type: application/json" -H "Origin: http://localhost:3000" \
-  -d '{"lessonIds":["lessonId2","lessonId1"]}'
+  -d '{"lessonIds":["cm3lsn002","cm3lsn001"]}'
 ```
 
-`200` with the full, freshly-ordered lesson list.
+```json
+{
+  "success": true,
+  "data": {
+    "lessons": [
+      {
+        "id": "cm3lsn002",
+        "title": "CSS Grid for Complex Layouts",
+        "content": "Two-dimensional layout with named grid areas.",
+        "videoUrl": null,
+        "position": 1,
+        "courseId": "cm3def456",
+        "createdAt": "2026-12-23T14:07:00.000Z",
+        "updatedAt": "2026-12-23T14:25:00.000Z"
+      },
+      {
+        "id": "cm3lsn001",
+        "title": "Flexbox Basics (Updated)",
+        "content": "An introduction to the flex container and item model.",
+        "videoUrl": null,
+        "position": 2,
+        "courseId": "cm3def456",
+        "createdAt": "2026-12-23T14:06:00.000Z",
+        "updatedAt": "2026-12-23T14:25:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                                                            |
+| ------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Reordered; response is the full, freshly-ordered lesson list.                                                                                                   |
+| 400    | `VALIDATION_ERROR` | `lessonIds` missing, empty, or contains a duplicate id.                                                                                                         |
+| 400    | `INVALID_REQUEST`  | The id set doesn't exactly match the course's actual lessons (missing one, or includes a foreign-course id) - rolled back completely, existing order untouched. |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                                                        |
+| 403    | `FORBIDDEN`        | Caller is a student; or a non-owning instructor and the course is published; or a rejected cross-origin/missing-Origin request.                                 |
+| 404    | `COURSE_NOT_FOUND` | No such course slug; or a non-owning instructor and it's a draft.                                                                                               |
 
 ### `GET /api/instructor/courses`
 
 The verified instructor's own courses, including drafts.
 
-- **Access**: `INSTRUCTOR` only. `403` for anyone else (including admins, who use the next endpoint instead), `401` for no session.
+- **Access**: `INSTRUCTOR` only.
 
 ```bash
 curl http://localhost:3000/api/instructor/courses -H "Cookie: studynest_session=..."
 ```
+
+```json
+{
+  "success": true,
+  "data": {
+    "courses": [
+      {
+        "id": "cm3def456",
+        "title": "Modern CSS Layout",
+        "slug": "modern-css-layout",
+        "category": "DEVELOPMENT",
+        "level": "INTERMEDIATE",
+        "priceCents": 5900,
+        "status": "PUBLISHED",
+        "publishedAt": "2026-12-23T14:15:00.000Z",
+        "lessonCount": 2,
+        "enrollmentCount": 0,
+        "createdAt": "2026-12-23T14:02:11.000Z"
+      }
+    ]
+  }
+}
+```
+
+| Status | Code              | When                                                                       |
+| ------ | ----------------- | -------------------------------------------------------------------------- |
+| 200    | -                 | Always, for an instructor (including an empty list).                       |
+| 401    | `UNAUTHENTICATED` | No valid session cookie.                                                   |
+| 403    | `FORBIDDEN`       | Caller is a student or an admin (admins use `/api/admin/courses` instead). |
 
 ### `GET /api/admin/courses`
 
@@ -494,9 +789,60 @@ instructor's name.
 curl http://localhost:3000/api/admin/courses -H "Cookie: studynest_session=..."
 ```
 
+```json
+{
+  "success": true,
+  "data": {
+    "courses": [
+      {
+        "id": "cm3def456",
+        "title": "Modern CSS Layout",
+        "slug": "modern-css-layout",
+        "category": "DEVELOPMENT",
+        "level": "INTERMEDIATE",
+        "priceCents": 5900,
+        "status": "PUBLISHED",
+        "publishedAt": "2026-12-23T14:15:00.000Z",
+        "lessonCount": 2,
+        "enrollmentCount": 0,
+        "createdAt": "2026-12-23T14:02:11.000Z",
+        "instructorId": "cm3ghi789",
+        "instructorName": "Hannah Whitfield"
+      }
+    ]
+  }
+}
+```
+
+| Status | Code              | When                                            |
+| ------ | ----------------- | ----------------------------------------------- |
+| 200    | -                 | Always, for an admin (including an empty list). |
+| 401    | `UNAUTHENTICATED` | No valid session cookie.                        |
+| 403    | `FORBIDDEN`       | Caller is not an admin.                         |
+
+## 13. Concurrency: appending a lesson
+
+`POST .../lessons` computes the new lesson's `position` (current
+maximum + 1) and inserts it in **one** database transaction, not a
+separate read followed by a separate write. Two requests appending a
+lesson to the _same_ course at the same time would otherwise both read
+the same current maximum and both attempt to insert the same next
+position - the second losing to the `@@unique([courseId, position])`
+constraint with a raw, unhandled error. Wrapping both steps in one
+`$transaction` relies on the same serialization
+`login-attempt-repository.ts`'s brute-force-lockout logic already
+depends on and is tested against (SQLite's busy-timeout queues the
+second transaction behind the first rather than interleaving them), so
+the second request's read of "current maximum" only ever happens after
+the first has fully committed. Verified directly with 8 concurrent
+append requests against the same course
+(`tests/integration/lesson-management.test.ts`) - every request
+succeeds, and the 8 resulting lessons have 8 distinct, sequential
+positions.
+
 ---
 
-## 13. Administrator course creation
+## 14. Administrator course creation
 
 Not implemented: administrators manage existing instructor-authored
 courses (read, edit, publish/unpublish, delete, across every

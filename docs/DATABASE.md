@@ -351,3 +351,53 @@ transaction - there is no partial reorder. See `docs/API.md` "PATCH
 .../lessons/reorder" and
 `tests/integration/lesson-management.test.ts` for the swap/reverse/
 duplicate/missing/foreign-id/rollback test coverage.
+
+## Concurrent lesson creation
+
+The same `@@unique([courseId, position])` constraint that makes
+reordering non-trivial also makes plain lesson _creation_ non-trivial
+under concurrency: appending a lesson means reading the course's
+current maximum position and inserting at `max + 1`. Doing that as two
+separate steps (`lessonRepository.findByCourse` then a bare
+`prisma.lesson.create`, an earlier version of this code) lets two
+concurrent "add lesson" requests for the _same_ course both read the
+same maximum and both attempt to insert the same next position - the
+second hits the unique constraint as a raw, unhandled error.
+
+`lessonRepository.createAppended` (`src/server/repositories/lesson-repository.ts`)
+wraps the read and the insert in one `prisma.$transaction`, the same
+pattern `login-attempt-repository.ts`'s brute-force lockout already
+relies on and is tested against: SQLite's busy-timeout queues the
+second transaction behind the first rather than interleaving them, so
+the second request's read of "current maximum" only happens once the
+first has fully committed and always sees the lesson it just added.
+Verified with 8 concurrent append requests against the same course
+(`tests/integration/lesson-management.test.ts`, "concurrent lesson
+creation on the same course never assigns a duplicate position") - all
+8 succeed with 8 distinct, sequential positions, confirmed both from
+each call's own return value and from a fresh read afterward.
+
+## Seed-script reseed safety
+
+Rerunning `npm run db:seed` must never undo something an instructor or
+student actually did through the app. Beyond the existing
+create-if-missing treatment for `User` and `Course` rows, two further
+refinements (added after an independent review caught both):
+
+- **Lessons are seeded only when their course is brand new in that
+  run**, not per-lesson-position on every rerun. An earlier version
+  checked each `(courseId, position)` individually and created
+  whichever were missing - which meant deleting a seeded lesson through
+  the instructor UI, then rerunning the seed, silently recreated it.
+  Scoping lesson creation to "this course was just created by this
+  very call" means an existing course's lessons - including one an
+  instructor has since deleted - are never touched again.
+- **Enrolments are create-if-missing, not upserted.** The previous
+  `upsert` reset a student's `progress` back to the fixture value on
+  every rerun, even after it had genuinely changed. Verified in
+  `tests/integration/seed-idempotency.test.ts`, which runs the real
+  `prisma/seed.ts` script twice (via `execSync`, the same pattern
+  `applyMigrations` uses for real migrations) against an isolated
+  database, deleting a seeded lesson and changing an enrolment's
+  progress in between, and asserts both survive the second run
+  untouched.

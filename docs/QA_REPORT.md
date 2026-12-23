@@ -971,3 +971,43 @@ this result.
 - The Day 1 `npm audit` finding (ReDoS in Prisma's own CLI dependency
   chain, not reachable from the deployed app) remains the only open
   dependency advisory; Day 3 introduced no new dependencies at all.
+
+## 34. Follow-up submission-readiness review (post-submission)
+
+An independent preliminary review of the committed Day 3 source raised
+five items. Each was investigated on its own merits; three were
+confirmed real gaps and fixed, one was a documentation completeness
+gap (fixed), and one was already accurate on inspection.
+
+| #   | Area investigated                                 | Finding                                                                                                                                                                                                                                                               | Action                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `docs/API.md` completeness                        | **Confirmed gap.** Several endpoints showed an example request but only a prose description of the success response, and errors weren't enumerated per endpoint.                                                                                                      | Rewrote §12 so every endpoint has an actual example JSON success response and a table of every status/code/condition it can return.                                                                                                                                                                                                                                                                       |
+| 2   | `prisma/seed.ts` reseed safety                    | **Confirmed real gap.** Lessons were checked for existence per `(courseId, position)`, so deleting a seeded lesson and rerunning the seed silently recreated it. Enrolment progress was `upsert`ed, resetting real progress changes on every rerun.                   | Lessons are now only ever created at the moment their course is first created (never per-position on a rerun). Enrolments are create-if-missing, like courses and lessons. Three new regression tests run the real seed script twice via `execSync` and confirm a deleted lesson stays deleted and changed progress is preserved.                                                                         |
+| 3   | Concurrent lesson creation                        | **Confirmed real gap.** Position was computed by a separate read before the insert; two concurrent "add lesson" requests for the same course could both compute the same next position, with the loser crashing on the unique-constraint violation as a raw 500.      | `lessonRepository.createAppended` wraps the read and the insert in one transaction - the same serialization pattern the brute-force lockout logic already relies on. A new test fires 8 concurrent appends against one course and confirms all 8 succeed with 8 distinct, sequential positions.                                                                                                           |
+| 4   | Admin-creation / enrolment-gating wording         | **Already accurate.** `docs/API.md`, `README.md`, and `docs/ARCHITECTURE.md` all already describe these as explicit scope decisions ("not implemented", "deliberately", "Day 4"), not completed functionality.                                                        | No change.                                                                                                                                                                                                                                                                                                                                                                                                |
+| 5   | Unpublished-course exposure via student dashboard | **Confirmed real gap.** `getEnrollmentsForStudent` had no publication filter at all - a course an instructor unpublishes after a student enrols would keep showing its title, category, level, and instructor name on that student's "My Learning" page indefinitely. | `enrollmentRepository.findByStudent` now filters to `course.status: PUBLISHED`. The enrolment row and the student's progress are preserved (not deleted) and reappear automatically on republish. A new test enrols a student, unpublishes the course, confirms it disappears from the student's own read path while the underlying row and progress survive, then republishes and confirms it reappears. |
+
+**A second pre-existing test needed the same one-line fixture fix as
+`course-service.test.ts` in §32**: `auth-ownership.test.ts`'s "a
+student only ever sees their own enrolments" created its fixture
+courses without an explicit `status`, so they defaulted to `DRAFT` and
+were filtered out by item 5's fix above the moment it shipped - caught
+by running the full regression suite before committing, not after.
+Fixed by setting `status: PUBLISHED` explicitly on both fixture
+courses, consistent with the Day 3 convention everywhere else a test
+needs a course to actually be visible.
+
+**Updated regression** (re-run after all fixes above):
+
+```
+npm run lint            # Pass — 0 errors, 0 warnings
+npm run format:check    # Pass
+npx next typegen && npm run typecheck   # Pass — 0 errors
+npm run test            # 175/175 (was 170; +5: 3 seed-idempotency, 1 concurrent-lesson-creation, 1 unpublished-enrolment-hidden)
+```
+
+No test was skipped, removed, or had an assertion weakened to reach
+this result; two pre-existing fixtures (§32, §34) were updated for the
+same reason - a genuine, intentional contract change (publication-
+status-filtered reads) - not to make a failing test pass by weakening
+it.
