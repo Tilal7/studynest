@@ -1,6 +1,6 @@
-import type { Category, Level } from "@prisma/client";
+import type { Category, Level, PublicationStatus } from "@prisma/client";
 
-export type { Category, Level };
+export type { Category, Level, PublicationStatus };
 
 /**
  * Public shape of a course as returned by the course service and the
@@ -23,4 +23,28 @@ export type CourseSummary = {
 export type CourseFilters = {
   category?: Category;
   level?: Level;
+};
+
+/**
+ * Full course detail DTO - used by the public course-detail page/API
+ * (for guests, students and non-owning instructors, only ever returned
+ * when `canViewCourse` allows it) and by owner/admin management views.
+ * Never a raw Prisma `Course` row: no internal fields beyond what's
+ * listed here are ever present.
+ */
+export type CourseDetailDTO = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  category: Category;
+  level: Level;
+  priceCents: number;
+  instructorId: string;
+  instructorName: string;
+  lessonCount: number;
+  status: PublicationStatus;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
