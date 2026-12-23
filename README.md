@@ -5,13 +5,14 @@
 <p align="center"><em>Make room for what you want to learn.</em></p>
 
 StudyNest is a learning platform for discovering courses in development,
-design and data science, with registration, login and role-protected
-dashboards for students, instructors and administrators. This is the
-**Day 2** build of a 12-week internship project.
+design and data science, with registration, login, role-protected
+dashboards, and full instructor course/lesson management with
+ownership enforcement. This is the **Day 3** build of a 12-week
+internship project.
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1 + Day 2)
+## Features implemented (Day 1 + Day 2 + Day 3)
 
 **Day 1 — catalogue and database:**
 
@@ -48,11 +49,34 @@ dashboards for students, instructors and administrators. This is the
 - Full design, threat model, and limitations in
   [`docs/AUTH.md`](docs/AUTH.md).
 
-Unit, integration and Playwright end-to-end tests cover both days; a
-GitHub Actions CI workflow runs all of them on every push.
+**Day 3 — course and lesson management API with ownership rules:**
+
+- Full course CRUD (create/list/retrieve/update/delete) and
+  publish/unpublish, validated server-side and authorised per
+  instructor — a non-owning instructor gets `404` for someone else's
+  draft and `403` for their published course (never enough to tell
+  which, for a draft — see [`docs/API.md`](docs/API.md) §6).
+- Full lesson CRUD plus atomic, transactional reordering that can't
+  violate the existing unique-position constraint and rolls back
+  completely on an invalid request.
+- A REST API (`/api/courses/...`) with a consistent
+  `{success,data}`/`{success,error}` envelope, documented status codes,
+  and CSRF protection for every mutation — full reference in
+  [`docs/API.md`](docs/API.md).
+- Publication visibility enforced as a security rule at the service
+  layer: draft courses and their lessons are invisible to everyone but
+  their owner and administrators, across the homepage, the API, and
+  the public course-detail page alike.
+- An instructor course-management workspace (My Courses with
+  Draft/Published counts, a course editor, and a lesson manager with
+  Move Up/Down reordering) and a public `/courses/[slug]` detail page
+  with a branded not-found page for bad slugs.
+
+Unit, integration and Playwright end-to-end tests cover all three days;
+a GitHub Actions CI workflow runs all of them on every push.
 
 Not implemented yet — see
-[Day 1+2 scope and limitations](#day-12-scope-and-limitations).
+[Day 1-3 scope and limitations](#day-1-3-scope-and-limitations).
 
 ## Technology stack
 
@@ -163,25 +187,36 @@ npm run start   # run the production build
 
 ## API documentation
 
-### `GET /api/courses`
-
-Returns published courses. Optional query parameters:
-
-| Parameter  | Values                                  |
-| ---------- | --------------------------------------- |
-| `category` | `DEVELOPMENT`, `DESIGN`, `DATA_SCIENCE` |
-| `level`    | `BEGINNER`, `INTERMEDIATE`, `ADVANCED`  |
+Full reference for every endpoint — request/response shapes, status
+codes, the CSRF/Origin policy, role and ownership rules, and a
+reproducible reviewer workflow for calling protected endpoints from a
+script — is in [`docs/API.md`](docs/API.md).
 
 ```bash
 curl http://localhost:3000/api/courses
 curl "http://localhost:3000/api/courses?category=DESIGN&level=BEGINNER"
 ```
 
-Returns `{ "courses": [...] }`, where each course has `title`, `slug`,
-`description`, `category`, `level`, `priceCents`, `instructorName`,
-`lessonCount`, `createdAt`. Invalid filter values return `400`.
+```json
+{
+  "success": true,
+  "data": {
+    "courses": [
+      {
+        "title": "...",
+        "slug": "...",
+        "priceCents": 4900,
+        "instructorName": "...",
+        "lessonCount": 5
+      }
+    ]
+  }
+}
+```
+
 Password hashes and other sensitive `User` fields are never included —
-verified in `tests/integration/course-service.test.ts`.
+verified in `tests/integration/course-service.test.ts` and
+`tests/e2e/course-api.spec.ts`.
 
 ## Authentication
 
@@ -192,14 +227,19 @@ session/cookie handling, the brute-force lockout policy, CSRF
 considerations, and a role-permission matrix — and the table below for
 fictional accounts you can sign in with after seeding:
 
-| Role          | Email                          | Password             |
-| ------------- | ------------------------------ | -------------------- |
-| Student       | `olivia.bennett@example.com`   | `StudyNest123!`      |
-| Instructor    | `hannah.whitfield@example.com` | `StudyNest123!`      |
-| Administrator | `admin@studynest.example`      | `StudyNestAdmin123!` |
+| Role                     | Email                          | Password             |
+| ------------------------ | ------------------------------ | -------------------- |
+| Student                  | `olivia.bennett@example.com`   | `StudyNest123!`      |
+| Instructor               | `hannah.whitfield@example.com` | `StudyNest123!`      |
+| Instructor (second seat) | `marcus.ferreira@example.com`  | `StudyNest123!`      |
+| Administrator            | `admin@studynest.example`      | `StudyNestAdmin123!` |
 
 These are fictional, local-evaluation-only credentials — see
 `docs/AUTH.md` §17 for the full list and §18 for what to check per role.
+The two instructor accounts above own different courses in the seed
+data, which is exactly what `tests/integration/course-ownership.test.ts`
+and `tests/e2e/course-api.spec.ts` use to verify that one instructor
+can never edit, publish, delete, or manage lessons in another's course.
 
 ## Testing
 
@@ -224,28 +264,32 @@ considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
 authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
 coding conventions.
 
-## Day 1+2 scope and limitations
+## Day 1-3 scope and limitations
 
-**Implemented:** database schema + migrations, seed data, the course
-service/API, a database-driven homepage, registration, login, logout,
-sessions, brute-force protection, and role-protected dashboards for
-students, instructors and administrators (read-only — see `docs/AUTH.md`
-§19 for the full list of known limitations, e.g. no email verification,
-no password reset, no IP-based throttling).
+**Implemented:** database schema + migrations, seed data, registration,
+login, logout, sessions, brute-force protection, role-protected
+dashboards, and full course + lesson management (create, read, update,
+delete, publish/unpublish, reorder) with server-side validation and
+ownership/role enforcement — see `docs/AUTH.md` §19 and `docs/API.md`
+§10 for the full, current list of known limitations (e.g. no email
+verification, no password reset, no IP-based throttling, no student
+enrolment yet).
 
-**Not implemented** — and nothing fakes them: course creation, editing
-or publishing by instructors; enrolling in a course as a student;
-payments; or any administrative mutation beyond viewing the platform
-summary. The homepage catalogue remains read-only and anonymous.
+**Not implemented** — and nothing fakes them: enrolling in a course as
+a student, progress tracking, payments, or administrator-authored
+courses (admins manage existing instructor-authored courses, but don't
+create new ones under their own session — see `docs/API.md` §13 for
+why). Non-enrolled students and guests see lesson titles only, never
+lesson content.
 
-## Planned Day 3 development
+## Planned Day 4 development
 
-Course creation, editing, publishing, validation, and instructor
-ownership rules — built directly on the `requireRole`/ownership-scoping
-pattern already established in `src/server/auth/` and
-`getCoursesForInstructor`. See `docs/ARCHITECTURE.md` §12 and
-`docs/AUTH.md` §21 for exactly how this extends what's already in
-place.
+Enrolment, student dashboard expansion, and progress tracking — built
+directly on the existing `Enrollment` model and the ownership-scoped
+read pattern (`getEnrollmentsForStudent`) already in place, plus Day
+3's `requireRole`/`course-authorization.ts` pattern for "a student can
+only update their own enrolment." See `docs/ARCHITECTURE.md` §13 and
+`docs/API.md` §10 for exactly how this extends what's already built.
 
 ## Credits
 

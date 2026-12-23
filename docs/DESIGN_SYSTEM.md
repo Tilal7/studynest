@@ -117,6 +117,33 @@ visual consistency. `ProgressBar`
 (`src/components/dashboard/progress-bar.tsx`) animates its fill width
 on mount (`motion`, transform-only) rather than appearing instantly.
 
+## Course management and public course page (Day 3)
+
+Extends the Day 2 dashboard system rather than introducing a second
+visual language:
+
+- **Status badges** (`CourseStatusBadge`) use the existing amber/forest
+  palette - amber-dark for Draft, forest for Published - the same
+  semantic pairing the catalogue already uses for category accents, so
+  "draft" reads as a state, not a warning.
+- **Course editor** (`/dashboard/courses/[slug]/edit`) follows the
+  brief's suggested structure (details, curriculum, publication,
+  destructive actions) as stacked sections rather than tabs - fewer
+  moving parts, and every section is reachable by scrolling rather than
+  hidden behind client-side tab state.
+- **Lesson reordering** uses explicit Move Up/Move Down buttons, not a
+  drag-and-drop library: reliable keyboard- and screen-reader-operable
+  ordering controls over an interaction effect, per
+  `docs/DEVELOPMENT.md`'s stated preference for this project.
+- **Delete confirmation** (`ConfirmSubmitButton`) uses the browser's
+  native `confirm()` rather than a custom modal - keyboard-operable and
+  announced by assistive tech without spending the Day 3 time budget on
+  bespoke dialog focus-trapping.
+- **Public course page** (`/courses/[slug]`) reuses the homepage's
+  category icon/accent system and card typography scale directly, so a
+  course looks like the same product whether it's seen on the catalogue
+  or its own page.
+
 ## Layout and spacing
 
 - Content is constrained to a `max-w-6xl` container with `px-6`

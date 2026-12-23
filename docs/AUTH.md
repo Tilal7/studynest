@@ -630,23 +630,31 @@ events; and moving login-attempt/session storage to a shared store
 (e.g. Redis or the production Postgres database itself) once the app
 runs across more than one server instance.
 
-## 21. Day 3 integration readiness
+## 21. Day 3: course/lesson authorization built on this foundation
 
-Day 3 (course creation, editing, publishing, ownership rules) can build
-directly on what's already in place:
+Day 3 added `src/server/auth/course-authorization.ts` as a sibling to
+`current-user.ts` - same philosophy (central, server-only, every
+service calls through it rather than re-implementing checks), applied
+to a resource with ownership instead of just a role:
 
-- `requireRole(Role.INSTRUCTOR)` is the exact same call a course-editing
-  page would start with.
-- `getCoursesForInstructor(instructorId)` already demonstrates the
-  "scope by the authenticated user's id, not a client-supplied one"
-  pattern Day 3's ownership checks (an instructor can only edit _their
-  own_ courses) need to extend — e.g. a future
-  `requireCourseOwner(courseId, instructorId)` helper slots into the
-  same `src/server/auth/` module.
-- The `Course.instructorId` foreign key and the role-integrity
-  discipline already documented in `docs/DATABASE.md` mean no schema
-  change is needed to start enforcing "only the owning instructor can
-  edit this course" — only a new authorization check.
-- Server Actions are already the established pattern for authenticated
-  mutations in this codebase; Day 3's create/edit/publish operations
-  would follow the same shape as `registerAction`/`loginAction`.
+- `requireWriteActor`/`requireInstructorActor` reuse the exact
+  `getCurrentUser()` session validation this file documents - Day 3
+  introduces no second notion of "who is logged in."
+- `assertCanManageCourse` extends the role check this document
+  describes with an ownership check, and a deliberate refinement:
+  denying a non-owner access to someone else's **draft** returns the
+  same `404` a nonexistent course would, never a `403` - otherwise an
+  instructor could fingerprint other instructors' unpublished draft
+  slugs by the status code alone, the same category of enumeration
+  risk §5 above designs login around. Published courses, whose
+  existence is already public, get a plain `403` instead.
+- API routes (`src/app/api/...`) are new for Day 3 and don't get
+  Server Actions' built-in Origin check automatically - §14's CSRF
+  reasoning is reproduced by hand for them in
+  `src/lib/api/mutation-request.ts`, same fail-closed policy, same
+  reason.
+
+Full policy table, endpoint-by-endpoint behaviour, and request/response
+examples: `docs/API.md`. The underlying session/cookie/CSRF mechanics
+described in this file are unchanged by Day 3 - only applied to a new
+kind of protected resource.

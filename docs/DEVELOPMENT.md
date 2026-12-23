@@ -93,6 +93,31 @@ npm run dev
   `.trim().toLowerCase()` locally; three slightly-different
   implementations is how a lockout or uniqueness check silently stops
   matching.
+- **REST routes and Server Actions call the same service — never
+  duplicate business logic between them.** Day 3's course/lesson Route
+  Handlers and the instructor dashboard's Server Actions both call
+  `src/server/services/course-service.ts` /
+  `lesson-service.ts` directly; neither re-implements validation or
+  authorization, and the dashboard's Server Actions never fetch their
+  own REST API over HTTP.
+- **Ownership-scoped writes are atomic, not check-then-write.** A
+  course/lesson update or delete is scoped by the resource id _and_ the
+  owning instructor id (or bypassed for admins) in the same
+  `updateMany`/`deleteMany` call — see `docs/DATABASE.md` and
+  `src/server/repositories/course-repository.ts`. Don't add a new
+  mutation that reads a resource, checks ownership, and then writes it
+  by a bare id alone.
+- **Prefer reliable, keyboard-operable controls over a new interaction
+  library.** Lesson reordering uses Move Up/Down buttons, not
+  drag-and-drop — don't add a DnD dependency for ordering UI unless
+  there's a genuine product requirement a button pair can't satisfy.
+- **Don't trust a Prisma error's `meta` shape across drivers.** The
+  better-sqlite3 adapter reports a unique-constraint violation's
+  colliding field at a different `meta` path than the library/Postgres
+  engines do (`error.meta.driverAdapterError.cause.constraint.fields`,
+  not `error.meta.target`) — verify empirically against the actual
+  adapter in use before branching on `error.meta` shape, as
+  `course-service.ts`'s slug-retry logic does.
 
 ## Design system
 

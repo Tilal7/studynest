@@ -270,3 +270,84 @@ See `docs/QA_REPORT.md` for the actual record counts produced by the
 most recent `npm run db:seed` run. Target shape (per the brief):
 2 instructors, 6 students, 6 courses across 3 categories, 3–5 lessons
 per course, 10+ enrolments with varied progress.
+
+## Day 3: publication state
+
+[`prisma/migrations/20261223132414_add_course_publication_state/migration.sql`](../prisma/migrations/20261223132414_add_course_publication_state/migration.sql)
+adds `Course.status` (`DRAFT` | `PUBLISHED`, `@default(DRAFT)`) and
+`Course.publishedAt` (nullable), plus `@@index([status])` - every
+public-facing read filters on this column first.
+
+**Why the migration needed hand-editing, not just a schema change.**
+Generating this migration with `--create-only` and reading the SQL
+before applying it (the same discipline as the Day 2 Session/
+LoginAttempt migration) showed Prisma chose a full table rebuild
+(`RedefineTables`: create `new_courses`, copy rows, drop the old table,
+rename) rather than a plain `ALTER TABLE ADD COLUMN` - and the
+regenerated `CREATE TABLE` **did not include the three hand-written
+Day 1 CHECK constraints** (`courses_priceCents_check`,
+`courses_category_check`, `courses_level_check`), since those aren't
+expressible in `schema.prisma` and Prisma has no way to know they
+existed. Left as generated, this migration would have silently dropped
+them. Fixed by hand-adding all three back into the new table
+definition, plus a new `courses_status_check CHECK (status IN
+('DRAFT','PUBLISHED'))` for the added column, consistent with how
+every other enum-shaped column in this schema is constrained.
+
+**The backfill is historical, not an ongoing default.** Every row that
+existed before this migration ran was created under the pre-Day-3
+schema, where "a course row exists" meant "it's publicly visible" - so
+the migration includes one explicit statement,
+`UPDATE "courses" SET "status" = 'PUBLISHED', "publishedAt" = "createdAt"`,
+run once, immediately after the rebuilt table is populated. The
+column's own `DEFAULT 'DRAFT'` governs every row inserted after that
+point - new courses start as drafts, full stop. This is why "existing
+Day 1 courses stay visible" and "new courses are drafts" are both true
+without contradicting each other.
+
+**Verified empirically, not just by reading the SQL** (isolated
+database copies, never the active `dev.db` - see
+`docs/QA_REPORT.md` for the actual commands and output):
+
+1. Fresh migration from an empty database - all three migrations apply
+   cleanly; the resulting `courses` table's `CREATE TABLE` SQL (read
+   directly via `better-sqlite3`, not assumed) includes all four CHECK
+   constraints.
+2. The same migration applied to a **copy** of the real, populated Day
+   2 database (91 users, 55 sessions, 12 login-attempt rows, 6 courses,
+   27 lessons, 16 enrolments at the time of the test) - every row count
+   identical before and after, all 6 Day 1 courses backfilled to
+   `PUBLISHED` with `publishedAt = createdAt`, lesson ordering byte-for-
+   byte unchanged, and both the pre-existing `priceCents >= 0` check and
+   the new `status` check still actively reject bad writes (tested with
+   a direct bad `UPDATE`, not just schema inspection).
+
+## Atomic lesson reordering
+
+`Lesson.position` keeps its Day 1 `@@unique([courseId, position])`
+constraint unchanged. Reordering a course's lessons
+(`lessonRepository.reorderWithinCourse`,
+`src/server/repositories/lesson-repository.ts`) is a single Prisma
+`$transaction` with two phases:
+
+1. **Temporary positions**: every lesson in the course moves to
+   `currentMax + 1 + i`, strictly above every position already in use.
+2. **Final positions**: every lesson is assigned its real `1..N`
+   position, in the submitted order.
+
+Because the temporary range is entirely above the course's current
+maximum and the final range is entirely at or below it, no single-row
+update in either phase can ever collide with another row's position -
+the unique constraint is never at risk of being tripped mid-reorder,
+regardless of how many lessons are involved or what order the
+individual `UPDATE` statements execute in.
+
+Before either phase runs, the transaction re-reads the course's actual
+current lessons and re-validates that the submitted id list is an
+**exact** set match (no duplicates, nothing missing, nothing foreign) -
+inside the same transaction the write happens in, not as a separate
+check beforehand. A mismatch throws, which rolls back the entire
+transaction - there is no partial reorder. See `docs/API.md` "PATCH
+.../lessons/reorder" and
+`tests/integration/lesson-management.test.ts` for the swap/reverse/
+duplicate/missing/foreign-id/rollback test coverage.

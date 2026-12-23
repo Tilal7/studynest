@@ -1,4 +1,4 @@
-# StudyNest — QA Report (Day 1 + Day 2)
+# StudyNest — QA Report (Day 1 + Day 2 + Day 3)
 
 All commands below were actually run against this codebase (Node.js
 v24.18.0, Windows). Output is condensed where noted but not fabricated.
@@ -776,3 +776,198 @@ test described above was added, found unreliable on WebKit, and
 removed — net zero). No test was skipped, removed, or weakened to
 reach a passing result; these counts supersede §29's for the current
 codebase state.
+
+## 32. Day 3: course and lesson management verification
+
+### 32.1 Database migration evidence
+
+`prisma/migrations/20261223132414_add_course_publication_state/migration.sql`
+was generated with `--create-only` and read before being applied — it
+turned out to be a full table rebuild (`RedefineTables`), not a plain
+`ADD COLUMN`, which would have silently dropped the three hand-written
+Day 1 CHECK constraints on `courses` (price, category, level) since
+Prisma has no record of them in `schema.prisma`. Fixed by hand-adding
+all three back into the regenerated `CREATE TABLE`, plus a new
+`courses_status_check`, and a one-time `UPDATE` backfilling every
+pre-existing row to `PUBLISHED`. Full reasoning in `docs/DATABASE.md`
+"Day 3: publication state."
+
+**Verified empirically**, using isolated database copies (never the
+active `dev.db`):
+
+| Check                                                                                                                                                | Result   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Fresh migration from an empty database — all 3 migrations apply                                                                                      | **Pass** |
+| Resulting `courses` table SQL includes all 4 CHECK constraints (read directly via `better-sqlite3`, not assumed)                                     | **Pass** |
+| Migration applied to a **copy** of the populated Day 2 database (91 users, 55 sessions, 12 login-attempt rows, 6 courses, 27 lessons, 16 enrolments) | **Pass** |
+| Every row count identical before/after the migration                                                                                                 | **Pass** |
+| All 6 pre-existing courses backfilled to `status=PUBLISHED`, `publishedAt=createdAt`                                                                 | **Pass** |
+| Lesson ordering (`courseId`, `position`) unchanged after migration                                                                                   | **Pass** |
+| `priceCents >= 0` CHECK still rejects a bad direct `UPDATE`                                                                                          | **Pass** |
+| New `status IN ('DRAFT','PUBLISHED')` CHECK rejects an invalid value                                                                                 | **Pass** |
+
+### 32.2 Seed script
+
+`npm run db:seed` re-run after the schema change: still idempotent —
+the 6 Day 1 fixture courses and their 27 lessons were **created, not
+updated**, with the seed script switched from `upsert` (which would
+have overwritten instructor-edited content on every rerun, now that
+Day 3 makes courses/lessons editable) to an explicit find-then-create
+pattern that leaves an existing row completely untouched on rerun,
+exactly like the existing `upsertSeedUser` already does for accounts.
+All 6 fixtures are explicitly created with `status: "PUBLISHED"` (see
+`docs/DATABASE.md`).
+
+### 32.3 Automated test results
+
+```
+npm run test
+```
+
+```
+Test Files  17 passed (17)
+     Tests  170 passed (170)
+```
+
+(93 new tests beyond the 77-test Day 1+2 baseline: 59 unit —
+`course-schemas.test.ts`, `lesson-schemas.test.ts`, `slug.test.ts`, plus
+additions to `money.test.ts` — and 34 integration across
+`course-ownership.test.ts`, `course-visibility.test.ts`, and
+`lesson-management.test.ts`.)
+
+```
+npm run test:e2e
+```
+
+```
+116 passed
+```
+
+(64 new Playwright tests: `course-api.spec.ts` — 27 tests exercising
+the real REST API with real cookies, run on both Desktop Chrome and
+Mobile Safari — and `course-management.spec.ts` — 5 browser-UI tests,
+also both engines. One pre-existing Day 2 test needed a one-line fix:
+"Session-aware header" started failing once homepage course cards
+became real links, because the course titled "Designing Better User
+Experiences" sitting next to its "Intermediate" level label produces
+the concatenated accessible name "...Design Intermediate Designing...",
+which contains the substring "sign in" — colliding with
+`getByRole('link', {name:"Sign in"})`. Fixed by adding `{exact:true}`
+to that locator, the same disambiguation pattern already used elsewhere
+in this file; not a functional regression.)
+
+**170 + 116 = 286 total automated tests**, up from the 129-test Day 2
+baseline — no existing test was deleted; two were deliberately updated
+for intentional contract changes (the `GET /api/courses` response
+envelope, and the course-fixture-visibility assumption in
+`course-service.test.ts`), both noted inline in their files.
+
+### 32.4 Ownership and visibility — key results
+
+Full detail in `tests/integration/course-ownership.test.ts`,
+`course-visibility.test.ts`, `lesson-management.test.ts`, and
+`tests/e2e/course-api.spec.ts`; summary:
+
+| Check                                                                                                                                                                       | Result   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Instructor A creates, reads, updates own course                                                                                                                             | **Pass** |
+| Instructor B denied editing/deleting/publishing A's **draft** — `404`, not `403`                                                                                            | **Pass** |
+| Instructor B denied the same, once **published** — `403`, not `404`                                                                                                         | **Pass** |
+| Student denied every course/lesson write — `403`                                                                                                                            | **Pass** |
+| Guest denied every write — `401`                                                                                                                                            | **Pass** |
+| Admin can manage any instructor's course                                                                                                                                    | **Pass** |
+| Owned-course-slug + foreign-course-lesson-id combination — `404 LESSON_NOT_FOUND`                                                                                           | **Pass** |
+| Draft courses absent from the public catalogue and `GET /api/courses`                                                                                                       | **Pass** |
+| Guest/student/non-owner direct access to a draft slug — `404`, no detail leaked                                                                                             | **Pass** |
+| Non-enrolled actors' lesson responses contain no `content`/`videoUrl` field at all (checked on the actual JSON, not visually)                                               | **Pass** |
+| Publish → visible everywhere; unpublish → gone everywhere, promptly                                                                                                         | **Pass** |
+| Atomic reorder: swap, reverse, duplicate-id rejection, missing-lesson rejection, foreign-lesson-id rejection with full rollback (both courses' ordering verified unchanged) | **Pass** |
+| Reorder persists after a fresh read (not just the response body)                                                                                                            | **Pass** |
+
+### 32.5 A real bug this test suite caught before submission
+
+The first Playwright run of the course-lifecycle test failed with a raw
+`500` and an unhandled `PrismaClientKnownRequestError` (`P2002`) logged
+server-side — `createCourse`'s slug-collision retry loop checked
+`error.meta.target` for the colliding field name, the shape Prisma's
+Postgres/library engines use, but the `better-sqlite3` driver adapter
+reports it instead at
+`error.meta.driverAdapterError.cause.constraint.fields` (confirmed by
+directly triggering a real collision and inspecting the error object).
+The check silently never matched, so the retry path never ran and any
+slug collision crashed as an unhandled 500 instead of generating
+`-2`/`-3`. Fixed in `course-service.ts` to check both shapes (and, as a
+last resort, treat any P2002 on `Course` as a slug conflict, since
+`slug` is its only unique constraint) — `tests/integration/course-ownership.test.ts`,
+"two courses with the same title get distinct, numbered slugs," now
+exercises this directly, and `course-api.spec.ts` exercises it under
+real concurrent Playwright-project execution (Desktop Chrome and
+Mobile Safari both independently create a course titled identically).
+
+### 32.6 Final regression (Day 1 + Day 2 + Day 3 combined)
+
+```
+npm run lint            # Pass — 0 errors, 0 warnings
+npm run format:check    # Pass
+npx next typegen && npm run typecheck   # Pass — 0 errors
+npm run test            # 170/170
+npm run build           # Pass
+npm run test:e2e        # 116/116
+```
+
+```
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /admin
+├ ƒ /admin/courses
+├ ƒ /api/admin/courses
+├ ƒ /api/courses
+├ ƒ /api/courses/[slug]
+├ ƒ /api/courses/[slug]/lessons
+├ ƒ /api/courses/[slug]/lessons/[lessonId]
+├ ƒ /api/courses/[slug]/lessons/reorder
+├ ƒ /api/courses/[slug]/publication
+├ ƒ /api/instructor/courses
+├ ƒ /courses/[slug]
+├ ƒ /dashboard
+├ ƒ /dashboard/courses
+├ ƒ /dashboard/courses/[slug]/edit
+├ ƒ /dashboard/courses/[slug]/lessons/[lessonId]/edit
+├ ƒ /dashboard/courses/new
+├ ƒ /dashboard/learning
+├ ○ /icon.svg
+├ ƒ /login
+├ ƒ /register
+└ ƒ /unauthorized
+
+ƒ Proxy (Middleware)
+```
+
+Every route that depends on the current session or publication state
+is correctly dynamic — none of the new API routes or pages is
+statically cached with data that could go stale across a publish/
+unpublish transition.
+
+No test was skipped, removed, or had an assertion weakened to reach
+this result.
+
+## 33. Known limitations (Day 3)
+
+- No minimum-lesson-count (or any other invented) prerequisite before
+  publishing — the official assignment doesn't require one, and adding
+  one would be scope the brief explicitly warns against.
+- Administrators cannot author a brand-new course under their own
+  session (`docs/API.md` §13) — they manage existing instructor-
+  authored courses. A dedicated instructor-assignment flow for
+  admin-created courses was judged a genuinely separate feature, not a
+  straightforward extension, under this submission's time constraint.
+- Lesson content is rendered as plain text, not rich HTML — no HTML
+  sanitizer dependency was introduced for this submission.
+- No per-course analytics (views, completion rates) — out of scope for
+  Day 3.
+- Enrolment-gated full lesson content for students is Day 4, not
+  implemented early (`docs/API.md` §7, §10).
+- The Day 1 `npm audit` finding (ReDoS in Prisma's own CLI dependency
+  chain, not reachable from the deployed app) remains the only open
+  dependency advisory; Day 3 introduced no new dependencies at all.

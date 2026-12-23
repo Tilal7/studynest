@@ -6,29 +6,32 @@ StudyNest is a digital learning platform where students discover courses,
 track progress through structured lessons, and instructors publish
 curricula for others to follow. Day 1 built the foundation: a relational
 schema for students, instructors, courses and lessons, and a
-database-driven homepage. Day 2 adds real authentication — registration,
+database-driven homepage. Day 2 added real authentication — registration,
 login, logout, database-backed sessions, brute-force protection, and
-role-protected dashboards for each role. Course creation/editing
-(Day 3) is still out of scope and nothing fakes it. The guiding idea,
-"make room for what you want to learn," still shapes the public
-homepage around discovery rather than account management or marketing —
-authentication is additive, not a redesign of that experience.
+role-protected dashboards for each role. Day 3 adds full course and
+lesson management (create/edit/publish/delete, server-side ownership
+enforcement) on top of that foundation. The guiding idea, "make room for
+what you want to learn," still shapes the public homepage around
+discovery rather than account management or marketing — every addition
+since Day 1 has been additive to that experience, not a redesign of it.
 
 ## 2. Product scope and user roles
 
 All three roles are now exercised by real, logged-in-user functionality,
 not just seed data:
 
-| Role         | Implemented (Day 1 + 2)                                                                | Future (Day 3+)                         |
-| ------------ | -------------------------------------------------------------------------------------- | --------------------------------------- |
-| `STUDENT`    | Register, log in/out, view own enrolments + progress at `/dashboard/learning`          | Enrol in courses, mark lesson progress  |
-| `INSTRUCTOR` | Register, log in/out, view own courses at `/dashboard/courses`                         | Create/edit/publish courses and lessons |
-| `ADMIN`      | Log in/out (seeded only — not publicly registrable), view platform summary at `/admin` | Account/content moderation              |
+| Role         | Implemented (Day 1-3)                                                                           | Future (Day 4+)                        |
+| ------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `STUDENT`    | Register, log in/out, view own enrolments + progress at `/dashboard/learning`                   | Enrol in courses, mark lesson progress |
+| `INSTRUCTOR` | Register, log in/out; create, edit, publish/unpublish, and delete their own courses and lessons | —                                      |
+| `ADMIN`      | Log in/out (seeded only), view platform summary, manage any instructor's courses/lessons        | Account/content moderation             |
 
 The public homepage remains anonymous and read-only for browsing the
-catalogue. Registration, login, and the dashboards are the new
-authenticated surface — see `docs/AUTH.md` for the complete design, and
-§12 below for what's deliberately still out of scope.
+catalogue; draft courses never appear there. Registration, login, the
+dashboards, and course/lesson management are the authenticated surface
+— see `docs/AUTH.md` for the auth design, `docs/API.md` for the
+course/lesson API, and §13 below for what's deliberately still out of
+scope.
 
 ## 3. Technology stack and justification
 
@@ -80,24 +83,33 @@ src/
 │   │   ├── dashboard/    # /dashboard (role router), /dashboard/learning, /dashboard/courses
 │   │   ├── unauthorized/
 │   │   └── page.tsx      # Homepage (Server Component)
-│   ├── api/courses/      # GET /api/courses
+│   ├── api/
+│   │   ├── courses/         # GET/POST /api/courses, [slug], [slug]/publication, [slug]/lessons/...
+│   │   ├── instructor/      # GET /api/instructor/courses
+│   │   └── admin/           # GET /api/admin/courses
+│   ├── courses/[slug]/      # Public course-detail page + not-found.tsx (Day 3)
 │   ├── login/            # page.tsx + actions.ts (Server Action) + form-state.ts
 │   ├── register/         # page.tsx + actions.ts (Server Action) + form-state.ts
 │   └── layout.tsx        # Root HTML shell - fonts, MotionProvider (no header/footer here)
+│   # dashboard/courses/ (Day 3): actions.ts (Server Actions calling the
+│   # same services as the REST routes), new/, [slug]/edit/,
+│   # [slug]/lessons/[lessonId]/edit/ - instructor course+lesson management
 ├── components/
 │   ├── auth/             # Login/register forms, field primitives, bfcache guard
 │   ├── dashboard/        # DashboardShell, ProgressBar
 │   ├── layout/           # Nav, footer, session-aware AccountArea
-│   ├── courses/          # Course card, catalogue grid, filter controls
+│   ├── courses/          # Course card, catalogue grid, filter controls, Day 3 form fields + status badge + confirm button
 │   ├── motion/           # Reusable motion primitives (reveal, stagger)
 │   └── ui/               # Generic, content-agnostic primitives (badge, button)
 ├── features/
 │   └── courses/          # Feature-level composition: wires components + data together
 ├── lib/
 │   ├── auth/             # normalizeEmail, password, session-token, cookies, Zod schemas
+│   ├── api/              # Day 3: response envelope, ServiceError, origin/CSRF + body-parsing helpers
+│   ├── courses/          # Day 3: course/lesson Zod schemas, slug generation
 │   └── ...                 # Prisma client, formatting, cn()
 ├── server/
-│   ├── auth/             # getCurrentUser/requireUser/requireRole, logoutAction
+│   ├── auth/             # getCurrentUser/requireUser/requireRole, logoutAction, course-authorization.ts (Day 3)
 │   ├── repositories/     # Direct Prisma queries, one file per model
 │   └── services/         # Business rules + validation on top of repositories
 ├── types/                # Shared TypeScript types/DTOs used across layers
@@ -265,30 +277,61 @@ Full detail in `docs/AUTH.md`; summarised here:
    model with a foreign key — documented as a known limitation, not
    silently worked around.
 
-## 12. Day 2 authentication summary and Day 3 readiness
+## 12. Day 3: course and lesson management architecture
 
-Day 2 implemented registration, login, logout, database-backed
-sessions, brute-force protection, role-protected routes, and
-role-specific dashboards — full design and verification in
-`docs/AUTH.md`. The `server/auth` seam added for this (every protected
-page calls `requireUser`/`requireRole` directly) is also what Day 3
-builds on:
+Day 2's prediction in this section (`requireRole(Role.INSTRUCTOR)` as
+the entry point, `instructorId`-scoped queries extending into an
+ownership check) is exactly what Day 3 built on, plus one refinement
+that only became apparent once ownership denial needed two different
+answers (`docs/API.md` §6 has the full policy table):
 
-- `requireRole(Role.INSTRUCTOR)` is the exact call a course-editing page
-  would start with.
-- `getCoursesForInstructor(instructorId)` already demonstrates the
-  "scope by the authenticated user's id" pattern Day 3's ownership
-  rules (an instructor can only edit their own courses) extend — a
-  future `requireCourseOwner(courseId, instructorId)` helper slots into
-  the same module.
-- `Course.instructorId` and the role-integrity discipline in
-  `docs/DATABASE.md` mean no schema change is needed to start enforcing
-  course-ownership rules, only a new authorization check.
-- Server Actions are the established pattern for authenticated
-  mutations here; Day 3's create/edit/publish operations would follow
-  the same shape as `registerAction`/`loginAction`.
+- **`src/server/auth/course-authorization.ts`** is the single place
+  that decides "can this actor see/manage this course" - `assertCanView`
+  (draft concealment for non-owners) and `assertCanManageCourse`
+  (ownership + the 404-vs-403 split). Every course and lesson service
+  function calls through here; none re-implements the check.
+- **Atomic ownership-scoped writes, not check-then-write**: a course
+  update/delete is `prisma.course.updateMany({ where: { id,
+instructorId } })` (admin bypasses the `instructorId` clause) with
+  the affected-row count checked afterward - the write itself enforces
+  ownership, not just an earlier read. See `docs/DATABASE.md` for why
+  this matters and `tests/integration/course-ownership.test.ts` for the
+  test that exercises the repository-level scoping directly.
+- **Nested-resource authorization**: a lesson mutation resolves and
+  authorizes its parent course first, then scopes the lesson write by
+  `{ id: lessonId, courseId: course.id }` together - an owned course
+  slug paired with another course's lesson id matches zero rows, not a
+  successful edit of someone else's lesson.
+- **REST, not just Server Actions, for the new surface**: Day 3 adds
+  Next.js Route Handlers (`src/app/api/courses/...`) because the
+  assignment specifically evaluates HTTP status codes, response
+  consistency, and API documentation - but the instructor-facing UI's
+  Server Actions (`src/app/(site)/dashboard/courses/actions.ts`) call
+  the _exact same_ service functions the routes call, so there is one
+  implementation of every business rule, not two. See `docs/API.md` for
+  the full endpoint reference and the response-envelope/error-code
+  conventions shared by all of them.
+- **Publication visibility as a security rule**: `Course.status`
+  gates every public read path at the service layer (`getCourseForActor`,
+  `getLessonsForActor`), not in a page component - see `docs/DATABASE.md`
+  "Day 3: publication state" for the migration and `docs/API.md` §7 for
+  the policy itself.
 
-## 13. Future scalability considerations
+## 13. Day 4 readiness
+
+- `Enrollment` already exists (Day 1) and is read-only scoped by
+  student id (`getEnrollmentsForStudent`); Day 4's progress mutations
+  slot into `src/server/services/enrollment-service.ts` without a
+  schema change.
+- Enrolment-gated full lesson content for students (vs. the outline-only
+  response non-enrolled students get today - `docs/API.md` §7) is the
+  one piece of Day 3's lesson-visibility design explicitly left as a
+  Day 4 extension point, not implemented early.
+- The ownership-scoped-write pattern (§12) is the template Day 4's
+  "a student can only update their own enrolment's progress" rule would
+  follow directly.
+
+## 14. Future scalability considerations
 
 - **SQLite → PostgreSQL**: swap `datasource { provider = "sqlite" }` for
   `"postgresql"`, replace the `@prisma/adapter-better-sqlite3` adapter

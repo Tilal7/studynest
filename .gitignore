@@ -65,8 +65,10 @@ prisma/dev.db-journal
 *.log
 npm-debug.log*
 
-# submission archive
+# submission archives
 studynest-day-01.zip
+studynest-day-02.zip
+studynest-day-03.zip
 
 # agent / tooling artefacts (not part of the product)
 .claude/
