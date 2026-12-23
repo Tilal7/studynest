@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { Category, Level, PrismaClient, Role } from "@prisma/client";
+import { Category, Level, PrismaClient, PublicationStatus, Role } from "@prisma/client";
 import {
   applyMigrations,
   createTestDatabaseUrl,
@@ -42,6 +42,11 @@ describe("getPublishedCourses", () => {
         level: Level.INTERMEDIATE,
         priceCents: 2500,
         instructorId: instructor.id,
+        // getPublishedCourses() is PUBLISHED-only as of Day 3 - a fixture
+        // created without this would default to DRAFT and silently
+        // vanish from every assertion below, rather than failing loudly.
+        status: PublicationStatus.PUBLISHED,
+        publishedAt: new Date(),
         lessons: {
           create: [{ title: "Lesson One", content: "Content", position: 1 }],
         },

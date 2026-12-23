@@ -236,7 +236,7 @@ test.describe("Session-aware header", () => {
   }) => {
     await page.goto("/");
     await openAccountPanelIfMobile(page);
-    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create account" })).toBeVisible();
 
     await registerAndExpectDashboard(page, {
@@ -263,7 +263,7 @@ test.describe("Session-aware header", () => {
     await signOut(page);
     await page.waitForURL("/");
     await openAccountPanelIfMobile(page);
-    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   });
 });
 
