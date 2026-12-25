@@ -121,9 +121,16 @@ model Lesson {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  completions LessonCompletion[]
 
   @@unique([courseId, position])
+  // Additional unique index on (id, courseId): `id` alone is already
+  // unique, but a composite FK needs the *referenced* column pair to be
+  // declared unique together - this is what lets LessonCompletion's
+  // (lessonId, courseId) foreign key exist at all. See docs/DATABASE.md
+  // "LessonCompletion cross-course integrity".
+  @@unique([id, courseId])
   @@map("lessons")
 }
 
@@ -132,13 +139,62 @@ model Enrollment {
   studentId  String
   courseId   String
   enrolledAt DateTime @default(now())
+  // Legacy, Day 1-3 field - retained only for historical/migration
+  // display. Never written by any Day 4 code path and never read as
+  // the source of truth for current progress - see docs/DATABASE.md
+  // "Progress derivation".
   progress   Int      @default(0)
   updatedAt  DateTime @updatedAt
 
-  student User   @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
-  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student     User               @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  completions LessonCompletion[]
 
   @@unique([studentId, courseId])
+  // Same purpose as Lesson's (id, courseId) index above - lets
+  // LessonCompletion's (enrollmentId, courseId) foreign key exist.
+  @@unique([id, courseId])
   @@index([courseId])
   @@map("enrollments")
+}
+
+// Per-lesson completion record - the single authoritative source of a
+// student's course progress (derived at read time, never cached - see
+// docs/DATABASE.md "Progress derivation"). `courseId` is denormalized
+// from both the lesson and the enrollment specifically so two composite
+// foreign keys can each independently force it to match the lesson's
+// real course and the enrollment's real course - by transitivity, the
+// database itself guarantees a completion can never pair a lesson from
+// one course with an enrollment in a different course, not just the
+// service layer. See docs/DATABASE.md for the full reasoning and the
+// regression tests that prove this holds even bypassing the service layer.
+model LessonCompletion {
+  id           String   @id @default(cuid())
+  enrollmentId String
+  lessonId     String
+  courseId     String
+  completedAt  DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId, courseId], references: [id, courseId], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [lessonId, courseId], references: [id, courseId], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@index([lessonId])
+  @@map("lesson_completions")
+}
+
+// Seed-script bookkeeping only - not a product/domain model. Records
+// that a given (fictional, seed-created) enrolment has already received
+// its one-time synthetic completion backfill, independently of whether
+// any LessonCompletion rows currently exist for it. Needed because "zero
+// completions" is not a safe signal that backfill never happened: a
+// student (or a reviewer testing the unmark flow) legitimately clearing
+// every completion must not cause the next reseed to silently restore
+// them. See docs/DATABASE.md "Legacy progress migration".
+model SeedFixtureInit {
+  id            String   @id @default(cuid())
+  enrollmentId  String   @unique
+  initializedAt DateTime @default(now())
+
+  @@map("seed_fixture_inits")
 }
