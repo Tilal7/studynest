@@ -165,6 +165,14 @@ changing this representation.
 representing a whole-number percentage. A `CHECK` constraint (below)
 enforces the range at the database level.
 
+**Day 4 update:** this column is now **legacy-only** - retained purely
+for historical/migration display (see "Day 4: legacy progress
+migration" below) and never written to or read from by any Day 4 code
+path. Current progress is always derived at read time from
+`LessonCompletion` rows; see "Day 4: LessonCompletion and progress
+derivation" below for why, and `docs/API.md` §10/§16 for how this is
+applied consistently across the dashboard, course page, and player.
+
 ## Deletion and update behaviour
 
 | Relation                     | On delete  | Reasoning                                                                                                                                                                                                              |
@@ -401,3 +409,116 @@ refinements (added after an independent review caught both):
   database, deleting a seeded lesson and changing an enrolment's
   progress in between, and asserts both survive the second run
   untouched.
+
+## Day 4: LessonCompletion and progress derivation
+
+`LessonCompletion` is the single authoritative record of a student's
+per-lesson progress - one row per (enrolment, lesson) pair that has
+been marked complete.
+
+```prisma
+model LessonCompletion {
+  id           String   @id @default(cuid())
+  enrollmentId String
+  lessonId     String
+  courseId     String
+  completedAt  DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId, courseId], references: [id, courseId], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [lessonId, courseId], references: [id, courseId], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+}
+```
+
+**The cross-course consistency problem.** A completion must never pair
+a lesson from one course with an enrolment in a _different_ course.
+SQLite/Prisma cannot express a single foreign key that spans a joined
+relationship ("this lesson's `courseId` must equal this enrolment's
+`courseId`") directly. The chosen design closes this at the **database
+level**, not just the service layer, using composite foreign keys:
+
+- `courseId` is **denormalised** onto `LessonCompletion` from both
+  sides.
+- `Lesson` and `Enrollment` each gained an additional
+  `@@unique([id, courseId])` index (alongside their existing primary
+  keys) - a composite foreign key needs the _referenced_ column pair
+  declared unique together, which a lone `@id` doesn't provide.
+- `LessonCompletion` declares **two** composite foreign keys:
+  `(lessonId, courseId) → Lesson(id, courseId)` and
+  `(enrollmentId, courseId) → Enrollment(id, courseId)`.
+
+By transitivity, both foreign keys constrain the _same_ `courseId`
+column: the database physically cannot store a row where the lesson's
+real course and the enrolment's real course disagree, because any
+mismatch violates one of the two FKs. This holds **even if a future
+code path forgets to call the service layer** - proven directly in
+`tests/integration/lesson-completion-integrity.test.ts`, which writes
+through Prisma Client with no authorization/service code involved at
+all and confirms: a valid same-course completion succeeds; a duplicate
+`(enrollmentId, lessonId)` is rejected; a cross-course completion is
+rejected by the foreign key regardless of which course's id is claimed
+in `courseId`; deleting a lesson, an enrolment, or a whole course
+cascades cleanly with zero orphaned completion rows.
+
+**Why read-time derivation, not a maintained counter.** Progress is
+computed fresh on every read - `round(completedLessonCount /
+totalLessonCount * 100)`, clamped to `[0, 100]`, `0` for a course with
+no lessons (`src/server/services/progress.ts`) - rather than cached in
+a column and incremented/decremented. A maintained counter is a second
+source of truth that can drift from the `LessonCompletion` rows
+(a missed update on lesson delete, a race between two writers); at this
+project's scale, one `COUNT()` plus the course's lesson count is cheap
+enough that the correctness guarantee of "there is only ever one real
+answer" outweighs the marginal cost of recomputing it. The same
+function is called by the dashboard, the course-detail page, and the
+lesson player - never three independent calculations that could
+disagree.
+
+## Day 4: legacy progress migration and seed-fixture initialisation
+
+The Day 1-3 `Enrollment.progress` column holds only an aggregate
+percentage for pre-existing seeded enrolments - there is no historical
+record of _which_ lessons were actually completed, and it is
+**impossible to reconstruct that from a percentage alone**. The seed
+script's backfill is therefore explicitly a **synthetic fixture
+initialisation for the known, fictional demo dataset** - never a claim
+of recovered historical activity: it marks the first
+`round(progress / 100 * lessonCount)` lessons (by position) complete
+for each seeded enrolment.
+
+This must happen **exactly once per enrolment, ever** - including
+across every future `npm run db:seed` rerun. The naive signal "this
+enrolment currently has zero completions, so it must never have been
+initialised" is unsafe: a student (or a reviewer testing the unmark
+flow) can legitimately clear every completion and return to 0%, and
+that intentional state must survive a reseed untouched, not be quietly
+restored. `SeedFixtureInit` is a dedicated, persistent marker for this:
+
+```prisma
+model SeedFixtureInit {
+  id            String   @id @default(cuid())
+  enrollmentId  String   @unique
+  initializedAt DateTime @default(now())
+}
+```
+
+`initializeFixtureCompletionsOnce` (`prisma/seed.ts`) creates the
+marker row **first**, inside the same transaction as any resulting
+`LessonCompletion` inserts. If the marker already exists, that create
+throws immediately and the whole transaction - marker and completions
+alike - rolls back; there is no window where completions are written
+without the marker, or vice versa. This is a pure seed-script
+bookkeeping model, not a domain relation - it has no foreign key onto
+`Enrollment`, so deleting an enrolment (e.g. in a test that recreates
+one from scratch) leaves a harmless orphaned marker row rather than
+needing a cascade.
+
+Required regression, proven in
+`tests/integration/seed-fixture-init.test.ts`: seed once, confirm a
+fictional enrolment received its synthetic completions, delete **all**
+of that enrolment's `LessonCompletion` rows, rerun the real seed
+script, and confirm progress remains at zero - the backfill is not
+restored. A second test confirms a genuinely new fixture enrolment
+(recreated with a fresh id) still receives its intended initial
+completions normally.

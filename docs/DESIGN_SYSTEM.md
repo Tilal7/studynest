@@ -144,6 +144,40 @@ visual language:
   course looks like the same product whether it's seen on the catalogue
   or its own page.
 
+## Student dashboard and lesson player (Day 4)
+
+Also extends the existing system rather than introducing a dashboard
+template:
+
+- **Progress** always renders through the one shared `ProgressBar`
+  component (Day 2) - its Motion width transition (`duration: 0.6`)
+  is what makes marking a lesson complete feel like an update, not a
+  page reload, even though the underlying request is a plain Server
+  Action round trip. It already respects `prefers-reduced-motion`
+  through Motion's own defaults.
+- **Enrol → Continue Learning** is a label/target change on the same
+  button position, not a layout shift - the course-detail page's
+  enrolment panel swaps content in place so the page doesn't jump the
+  instant the student enrols.
+- **Curriculum tick-marks** (course page and player sidebar) reuse the
+  same small circular badge shape as the existing lesson-position
+  numbering, just filled forest-green with a check glyph when
+  complete - a state change expressed through the existing visual
+  vocabulary, not a new icon set.
+- **Video placeholder** is a static forest-gradient panel with a play
+  glyph and the lesson title - deliberately inert (no real video, no
+  embedded third-party player) per the brief's explicit instruction
+  not to use real/copyrighted video or unnecessary external video
+  dependencies.
+- **Preview mode** (instructor/admin viewing a lesson without an
+  enrolment) uses the same amber banner treatment as the Day 3 draft
+  banner - amber already means "you're seeing something other students
+  don't" in this system, so reusing it for preview mode is consistent
+  rather than introducing a third status colour.
+- **Empty states** (new student, lesson-less course) follow the Day 2
+  dashboard empty-state pattern exactly: a short explanation plus one
+  clear action, never a dead end.
+
 ## Layout and spacing
 
 - Content is constrained to a `max-w-6xl` container with `px-6`

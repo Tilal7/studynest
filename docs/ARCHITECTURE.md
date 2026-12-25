@@ -317,19 +317,51 @@ instructorId } })` (admin bypasses the `instructorId` clause) with
   "Day 3: publication state" for the migration and `docs/API.md` §7 for
   the policy itself.
 
-## 13. Day 4 readiness
+## 13. Day 4: enrolment, dashboard and lesson-player architecture
 
-- `Enrollment` already exists (Day 1) and is read-only scoped by
-  student id (`getEnrollmentsForStudent`); Day 4's progress mutations
-  slot into `src/server/services/enrollment-service.ts` without a
-  schema change.
-- Enrolment-gated full lesson content for students (vs. the outline-only
-  response non-enrolled students get today - `docs/API.md` §7) is the
-  one piece of Day 3's lesson-visibility design explicitly left as a
-  Day 4 extension point, not implemented early.
-- The ownership-scoped-write pattern (§12) is the template Day 4's
-  "a student can only update their own enrolment's progress" rule would
-  follow directly.
+Day 4 adds two new services (`enrollment-service.enrollInCourse`,
+`completion-service.setLessonCompletion`) and extends a third
+(`lesson-service`'s entitlement check), following the exact layering
+Day 3 established - no new architectural pattern was introduced, the
+existing one was applied to a new resource:
+
+- **One progress function, called everywhere.**
+  `src/server/services/progress.ts` is the single place
+  `completed/total → percentage` is computed. The dashboard, the
+  course-detail page, the lesson player, and every mutation's response
+  all call it - there is no second, independently-maintained
+  percentage anywhere that could disagree with it. See
+  `docs/DATABASE.md` "Day 4: LessonCompletion and progress derivation".
+- **Entitlement composition, not a new authorization system.**
+  `hasFullLessonAccess`/`getLessonForLearner` extend §12's
+  `assertCanView` the same way `assertCanManageCourse` did for
+  ownership: visibility is always checked first and is never
+  overridden by an enrolment. Full table: `docs/API.md` §10.
+- **Idempotent writes via the same P2002-recognition pattern Day 3
+  already needed for slug collisions.** Enrolment and completion both
+  reuse `src/lib/db/unique-constraint.ts` (extracted from the
+  single-purpose `isUniqueSlugConflict` in `course-service.ts`) to
+  correctly recognise the better-sqlite3 driver adapter's actual error
+  shape - the exact bug class a Day 3 post-review caught once already.
+- **REST and Server Actions call the same services**, exactly as §12
+  describes for courses/lessons:
+  `POST /api/courses/[slug]/enroll` and the course-detail page's
+  `enrollAction` both call `enrollInCourse`; the REST completion
+  endpoint and the lesson player's `setCompletionAction` both call
+  `setLessonCompletion`.
+- **Batched, not per-course, progress queries on the dashboard.**
+  `enrollmentRepository.findByStudent` plus one grouped
+  `completionRepository.countGroupedByEnrollment` call compute every
+  enrolled course's completed-lesson count in two queries total,
+  regardless of how many courses the student is enrolled in - not one
+  query per course.
+- **Legacy data handled as a one-time, explicitly synthetic
+  migration**, never a live fallback: see `docs/DATABASE.md`'s
+  `SeedFixtureInit` section for why "zero completions" could not be
+  used as the signal for whether backfill had already happened.
+
+Full endpoint reference: `docs/API.md` §15-16. Database design and the
+composite-foreign-key reasoning: `docs/DATABASE.md`.
 
 ## 14. Future scalability considerations
 

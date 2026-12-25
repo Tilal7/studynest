@@ -296,7 +296,8 @@ anything upstream of it.
 `proxy.ts` (Next.js 16's renamed `middleware.ts` convention — it now
 runs on the Node.js runtime, not Edge, but this project still doesn't
 give it a database-backed authorization job) does exactly two
-non-authoritative things for `/dashboard/*` and `/admin/*`:
+non-authoritative things for `/dashboard/*`, `/admin/*`, and (Day 4)
+`/learn/*`:
 
 1. Sets `Cache-Control: private, no-store` on the response (§13).
 2. Redirects a request with **no session cookie at all** straight to
@@ -309,18 +310,22 @@ which is the only place that actually touches the database.
 
 ## 11. Role-permission matrix
 
-| Route                 | Anonymous  | Student                     | Instructor                  | Admin                       |
-| --------------------- | ---------- | --------------------------- | --------------------------- | --------------------------- |
-| `/` (homepage)        | ✅         | ✅                          | ✅                          | ✅                          |
-| `/login`, `/register` | ✅         | redirected to own dashboard | redirected to own dashboard | redirected to own dashboard |
-| `/dashboard`          | → `/login` | → `/dashboard/learning`     | → `/dashboard/courses`      | → `/admin`                  |
-| `/dashboard/learning` | → `/login` | ✅                          | → `/unauthorized`           | → `/unauthorized`           |
-| `/dashboard/courses`  | → `/login` | → `/unauthorized`           | ✅                          | → `/unauthorized`           |
-| `/admin`              | → `/login` | → `/unauthorized`           | → `/unauthorized`           | ✅                          |
+| Route                 | Anonymous  | Student                               | Instructor                   | Admin                       |
+| --------------------- | ---------- | ------------------------------------- | ---------------------------- | --------------------------- |
+| `/` (homepage)        | ✅         | ✅                                    | ✅                           | ✅                          |
+| `/login`, `/register` | ✅         | redirected to own dashboard           | redirected to own dashboard  | redirected to own dashboard |
+| `/dashboard`          | → `/login` | → `/dashboard/learning`               | → `/dashboard/courses`       | → `/admin`                  |
+| `/dashboard/learning` | → `/login` | ✅                                    | → `/unauthorized`            | → `/unauthorized`           |
+| `/dashboard/courses`  | → `/login` | → `/unauthorized`                     | ✅                           | → `/unauthorized`           |
+| `/admin`              | → `/login` | → `/unauthorized`                     | → `/unauthorized`            | ✅                          |
+| `/learn/[slug]/[id]`  | → `/login` | ✅ only if enrolled, course published | ✅ own courses, preview only | ✅ any course, preview only |
 
-Every cell above is covered by a Playwright test
+Every `/dashboard`/`/admin` cell above is covered by a Playwright test
 (`tests/e2e/auth.spec.ts`, "Role and route protection") driving a real
-direct URL entry — not inferred from reading the code.
+direct URL entry — not inferred from reading the code. The `/learn/*`
+row's entitlement logic is covered in
+`tests/integration/lesson-entitlement.test.ts` and
+`tests/e2e/learning.spec.ts`.
 
 Data-layer ownership is enforced one level deeper than routing:
 `getEnrollmentsForStudent(studentId)` and
@@ -529,10 +534,20 @@ by hand:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-CI uses a hardcoded, clearly-labelled, non-secret placeholder value
-scoped to each ephemeral run's throwaway database
-(`.github/workflows/ci.yml`) — never a real secret, and never printed
-from anything sensitive.
+**Day 4 update:** CI no longer uses any hardcoded `AUTH_SECRET`
+literal. A dedicated step (`.github/workflows/ci.yml`, "Generate
+ephemeral AUTH_SECRET") generates a fresh random value with
+`node -e "crypto.randomBytes(32)..."` on every run, masks it in the
+log immediately with `::add-mask::`, and exports it only through
+`$GITHUB_ENV` — the value is never echoed, written to a file, or
+visible in any step's output. `tests/setup.ts`'s local fallback (used
+when running `npm test` outside CI with no `.env`) generates its own
+fresh random value the same way, replacing a previous hardcoded
+test-only literal — see `docs/QA_REPORT.md` "Security audit" for the
+reasoning (processes sharing a test database/session still need a
+_consistent_ value within one run, which inheriting through
+`env: { ...process.env }` across spawned subprocesses already
+provides, without that value ever being a literal in the repo).
 
 **`Secure` cookie misconfiguration is surfaced, not silent**:
 `cookiesShouldBeSecure()` (`src/lib/auth/cookies.ts`) logs a one-time
@@ -658,3 +673,41 @@ Full policy table, endpoint-by-endpoint behaviour, and request/response
 examples: `docs/API.md`. The underlying session/cookie/CSRF mechanics
 described in this file are unchanged by Day 3 - only applied to a new
 kind of protected resource.
+
+## 22. Day 4: enrolment and lesson-entitlement authorization
+
+Day 4 adds a third kind of protected resource - lesson content gated by
+enrolment, not just role or ownership - and extends, rather than
+replaces, the Day 2/3 foundation:
+
+- `requireUser()` still gates every `/learn/*` page (`proxy.ts`'s
+  matcher now includes it, same non-authoritative early-redirect role
+  as for `/dashboard/*`/`/admin/*` - §10). `ProtectedContentGuard`
+  (§15) wraps the lesson player too, so logging out and pressing Back
+  from a lesson page behaves identically to any other protected page:
+  tested in `tests/e2e/learning.spec.ts` alongside the existing
+  logout/Back coverage in `tests/e2e/auth.spec.ts`.
+- **Course visibility is always the outer gate, and an enrolment never
+  overrides it.** `hasFullLessonAccess`/`getLessonForLearner`
+  (`src/server/services/lesson-service.ts`) call `assertCanView` first,
+  exactly as every Day 3 course/lesson read does, and only then ask
+  "is this actor additionally entitled to full content" (owner, admin,
+  or an enrolled `STUDENT` on a currently-`PUBLISHED` course). An
+  instructor unpublishing a course mid-session immediately revokes a
+  previously-enrolled student's access on their very next request -
+  publication state is re-read every time, never cached from an
+  earlier check - while their completion history is untouched and
+  reappears on republication. Full reasoning and the composite-FK
+  database design behind `LessonCompletion`: `docs/DATABASE.md`.
+- Completion mutations (`setLessonCompletion`) apply one further rule
+  on top: only a `STUDENT` may write a completion record at all - an
+  owning instructor or admin previewing a lesson gets `403 FORBIDDEN`
+  on the mutation, which is how "preview never creates a completion
+  record" is actually enforced, not merely documented.
+- `POST /api/courses/[slug]/enroll` and
+  `PUT .../lessons/[lessonId]/completion` reuse
+  `assertTrustedOrigin`/`parseJsonBody` exactly like every Day 3
+  mutation - no new CSRF policy.
+
+Endpoint-by-endpoint behaviour and the entitlement-composition rule in
+full: `docs/API.md` §10, §15-16.

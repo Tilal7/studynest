@@ -134,6 +134,7 @@ npm run typecheck     # tsc --noEmit
 npm run test          # Vitest: unit + integration
 npm run test:e2e      # Playwright: browser acceptance tests
 npm run build          # production build
+npm run audit-submission -- [dir]  # Day 4: scan for forbidden files / suspected secrets
 ```
 
 - Unit tests (`tests/unit/`) cover pure functions — no database.
@@ -176,6 +177,14 @@ generate (see `docs/DATABASE.md` "Known ORM / database limitations"),
 generate the migration with `--create-only`, hand-edit the SQL file to
 add the constraint, then apply it — don't apply an uncons­trained
 migration and plan to "add it later."
+
+`npm run db:seed` additionally backfills synthetic
+`LessonCompletion` rows for the fictional seeded enrolments, exactly
+once per enrolment ever, via a persistent `SeedFixtureInit` marker —
+see `docs/DATABASE.md` "Day 4: legacy progress migration" before
+changing anything in `prisma/seed.ts`'s completion-backfill logic; a
+naive "zero completions" check there would silently restore progress
+a student (or a reviewer) deliberately cleared.
 
 ## Commit conventions
 

@@ -6,13 +6,15 @@
 
 StudyNest is a learning platform for discovering courses in development,
 design and data science, with registration, login, role-protected
-dashboards, and full instructor course/lesson management with
-ownership enforcement. This is the **Day 3** build of a 12-week
-internship project.
+dashboards, full instructor course/lesson management with ownership
+enforcement, and - as of Day 4 - student enrolment, a lesson player,
+and server-verified progress tracking. This is the **Day 4** build of
+a 12-week internship project. **New here? Start with
+[`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1 + Day 2 + Day 3)
+## Features implemented (Day 1 + Day 2 + Day 3 + Day 4)
 
 **Day 1 — catalogue and database:**
 
@@ -72,11 +74,40 @@ internship project.
   Move Up/Down reordering) and a public `/courses/[slug]` detail page
   with a branded not-found page for bad slugs.
 
-Unit, integration and Playwright end-to-end tests cover all three days;
-a GitHub Actions CI workflow runs all of them on every push.
+**Day 4 — enrolment, student dashboard and progress tracking:**
 
-Not implemented yet — see
-[Day 1-3 scope and limitations](#day-1-3-scope-and-limitations).
+- Students enrol in published courses (free or paid - no real payment
+  is ever collected), with database-enforced duplicate prevention and
+  idempotent re-enrol/concurrent-enrol handling.
+- A real student dashboard: enrolled-course count, lessons-completed
+  count, average progress, a "Continue Learning" area, and a
+  meaningful empty state for new students - no invented statistics.
+- A functional lesson player (`/learn/[slug]/[lessonId]`) with
+  previous/next navigation in the course's real lesson order, a
+  curriculum sidebar with completion ticks, a styled (non-functional)
+  video placeholder, and a mark-complete/incomplete control.
+- Server-derived progress (`completed / total lessons`, never a
+  client-writable field) kept consistent across the dashboard,
+  course-detail page, and player - verified after every mutation and
+  after refresh/logout/login.
+- Lesson content is protected by a composed entitlement check (course
+  visibility is always the outer gate; enrolment only ever adds
+  access, never overrides it) - a non-enrolled student guessing a
+  lesson URL directly is denied; an owning instructor/admin can
+  preview without creating a completion record.
+- A database-level cross-course integrity guarantee for completion
+  records (composite foreign keys, proven by tests that write through
+  Prisma Client directly, bypassing the service layer) - see
+  [`docs/DATABASE.md`](docs/DATABASE.md).
+
+Unit, integration and Playwright end-to-end tests cover all four days;
+a GitHub Actions CI workflow runs all of them on every push, with a
+freshly generated (never hardcoded) `AUTH_SECRET` per run.
+
+Not implemented yet (by design - this is scoped to Day 4, not Day 5):
+catalogue search, filtering beyond category/level, sorting, and
+pagination. See
+[Day 1-4 scope and limitations](#day-1-4-scope-and-limitations).
 
 ## Technology stack
 
@@ -227,12 +258,20 @@ session/cookie handling, the brute-force lockout policy, CSRF
 considerations, and a role-permission matrix — and the table below for
 fictional accounts you can sign in with after seeding:
 
-| Role                     | Email                          | Password             |
-| ------------------------ | ------------------------------ | -------------------- |
-| Student                  | `olivia.bennett@example.com`   | `StudyNest123!`      |
-| Instructor               | `hannah.whitfield@example.com` | `StudyNest123!`      |
-| Instructor (second seat) | `marcus.ferreira@example.com`  | `StudyNest123!`      |
-| Administrator            | `admin@studynest.example`      | `StudyNestAdmin123!` |
+| Role                                    | Email                          | Password             |
+| --------------------------------------- | ------------------------------ | -------------------- |
+| Student (several courses)               | `olivia.bennett@example.com`   | `StudyNest123!`      |
+| Student (different courses - see below) | `daniel.okafor@example.com`    | `StudyNest123!`      |
+| Instructor                              | `hannah.whitfield@example.com` | `StudyNest123!`      |
+| Instructor (second seat)                | `marcus.ferreira@example.com`  | `StudyNest123!`      |
+| Administrator                           | `admin@studynest.example`      | `StudyNestAdmin123!` |
+
+Olivia and Daniel are enrolled in different (seeded) courses - e.g.
+Olivia is enrolled in "Python for Data Analysis" and Daniel is not, so
+Daniel's account is useful for demonstrating that a non-enrolled
+student cannot open that course's lesson content by guessing its URL.
+See [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md) for the exact
+walkthrough.
 
 These are fictional, local-evaluation-only credentials — see
 `docs/AUTH.md` §17 for the full list and §18 for what to check per role.
@@ -264,32 +303,29 @@ considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
 authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
 coding conventions.
 
-## Day 1-3 scope and limitations
+## Day 1-4 scope and limitations
 
 **Implemented:** database schema + migrations, seed data, registration,
 login, logout, sessions, brute-force protection, role-protected
-dashboards, and full course + lesson management (create, read, update,
+dashboards, full course + lesson management (create, read, update,
 delete, publish/unpublish, reorder) with server-side validation and
-ownership/role enforcement — see `docs/AUTH.md` §19 and `docs/API.md`
-§10 for the full, current list of known limitations (e.g. no email
-verification, no password reset, no IP-based throttling, no student
-enrolment yet).
+ownership/role enforcement, student enrolment (free and paid, no real
+payment collection), a lesson player with previous/next navigation and
+mark-complete/incomplete, and server-derived progress tracking kept
+consistent across the dashboard, course page, and player — see
+`docs/AUTH.md` §19 and `docs/API.md` for the full, current list of
+known limitations (e.g. no email verification, no password reset, no
+IP-based throttling).
 
-**Not implemented** — and nothing fakes them: enrolling in a course as
-a student, progress tracking, payments, or administrator-authored
-courses (admins manage existing instructor-authored courses, but don't
-create new ones under their own session — see `docs/API.md` §13 for
-why). Non-enrolled students and guests see lesson titles only, never
-lesson content.
-
-## Planned Day 4 development
-
-Enrolment, student dashboard expansion, and progress tracking — built
-directly on the existing `Enrollment` model and the ownership-scoped
-read pattern (`getEnrollmentsForStudent`) already in place, plus Day
-3's `requireRole`/`course-authorization.ts` pattern for "a student can
-only update their own enrolment." See `docs/ARCHITECTURE.md` §13 and
-`docs/API.md` §10 for exactly how this extends what's already built.
+**Not implemented** — and nothing fakes them: payments of any kind
+(enrolment is always instant and free of real payment collection,
+regardless of a course's listed price), administrator-authored courses
+(admins manage existing instructor-authored courses, but don't create
+new ones under their own session — see `docs/API.md` §14 for why), and
+catalogue search/filtering-beyond-category-and-level/sorting/pagination
+(explicitly scoped to Day 5, not implemented early). Non-enrolled
+students and guests see lesson titles only, never lesson content or a
+real video.
 
 ## Credits
 

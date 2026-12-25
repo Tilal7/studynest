@@ -1,4 +1,4 @@
-# StudyNest API (Day 3)
+# StudyNest API (Day 4)
 
 Course and lesson management as a REST API, built on top of the Day 2
 authentication system. Every endpoint below is implemented as a Next.js
@@ -205,12 +205,37 @@ uniqueness error is never exposed to the client - if all 25 attempts
 somehow collide, the client gets `409 CONFLICT` with a plain-language
 message.
 
-## 10. Day 4 readiness
+## 10. Entitlement composition (Day 4)
 
-Enrolment-gated full lesson content for students, course-creation
-flows, and progress mutations are explicitly **not** implemented here -
-see `docs/AUTH.md` §21 and `docs/ARCHITECTURE.md` for how
-`requireRole`/ownership-scoping already extends cleanly to that work.
+Full lesson content - via `GET /api/courses/[slug]/lessons`, the lesson
+player, completion mutations, and curriculum navigation - is governed
+by one rule, applied in this exact order, everywhere:
+
+1. **Course visibility (`assertCanView`) is always the outer gate.** A
+   `DRAFT` course is invisible (concealing `404`) to everyone except its
+   owning instructor or an admin, regardless of any enrolment record
+   that might exist. An existing enrolment **never** overrides
+   publication state.
+2. **Then**, full content is granted to: the owning instructor; an
+   admin; or a `STUDENT` with a verified enrolment in that specific
+   course, while it remains `PUBLISHED`.
+3. Everyone else gets the outline only - `id`, `title`, `position`.
+   Never `content` or `videoUrl`.
+
+Publication state is re-checked on every request, not cached from an
+earlier read: unpublishing a course mid-session immediately blocks
+further full-content reads and completion mutations for a previously
+enrolled student (they get back `404 COURSE_NOT_FOUND`, identical to a
+course that never existed), while their already-recorded
+`LessonCompletion` rows are untouched and reappear the moment the
+course is republished. See `src/server/services/lesson-service.ts`
+(`hasFullLessonAccess`, `getLessonForLearner`) and
+`tests/integration/lesson-entitlement.test.ts`.
+
+An authorised course slug can never be combined with a foreign lesson
+id to read or mutate the wrong lesson - every lesson lookup is scoped
+by `(lessonId, courseId)` together (`lessonRepository.findByIdInCourse`),
+the same closed bypass Day 3 already established for lesson edits.
 
 ---
 
@@ -853,3 +878,217 @@ holds the `INSTRUCTOR` role) - a genuinely separate feature from
 everything else in this document, and one the official Day 3
 assignment does not require. `POST /api/courses` is deliberately
 `INSTRUCTOR`-only; an admin calling it gets `403 FORBIDDEN`.
+
+---
+
+## 15. Enrolment and completion endpoints (Day 4)
+
+### `POST /api/courses/[slug]/enroll`
+
+Enrols the current student in a published course. Free and paid
+courses take the identical path - **no payment data is collected
+anywhere in this project**; `priceCents` is purely informational.
+
+- **Access**: `STUDENT` only.
+- **Idempotent**: already-enrolled returns `200` with
+  `alreadyEnrolled: true` and the existing enrolment's current
+  progress - not an error, not a duplicate row.
+
+```json
+{
+  "success": true,
+  "data": {
+    "enrollmentId": "cm4abc123",
+    "courseId": "cm3def456",
+    "courseSlug": "modern-css-layout",
+    "alreadyEnrolled": false,
+    "enrolledAt": "2026-12-25T10:00:00.000Z",
+    "progress": 0,
+    "completedLessonCount": 0,
+    "totalLessonCount": 5
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                                                          |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 201    | -                  | A brand-new enrolment was created.                                                                                                                            |
+| 200    | -                  | The student was already enrolled; the existing enrolment is returned.                                                                                         |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                                                                                                                      |
+| 403    | `FORBIDDEN`        | Caller is not a `STUDENT`.                                                                                                                                    |
+| 404    | `COURSE_NOT_FOUND` | The slug doesn't resolve to a course this student can see, or the course was unpublished in the instant between the visibility check and the write (see §16). |
+
+### `GET /api/student/enrollments`
+
+The verified student's own enrolments, with progress derived fresh on
+every call - never the legacy `Enrollment.progress` column (see
+`docs/DATABASE.md` "Progress derivation").
+
+- **Access**: `STUDENT` only.
+
+```json
+{
+  "success": true,
+  "data": {
+    "enrollments": [
+      {
+        "id": "cm4abc123",
+        "progress": 40,
+        "completedLessonCount": 2,
+        "enrolledAt": "2026-12-25T10:00:00.000Z",
+        "course": {
+          "id": "cm3def456",
+          "title": "Modern CSS Layout",
+          "slug": "modern-css-layout",
+          "category": "DEVELOPMENT",
+          "level": "INTERMEDIATE",
+          "instructorName": "Hannah Whitfield",
+          "lessonCount": 5
+        }
+      }
+    ]
+  }
+}
+```
+
+| Status | Code              | When                                     |
+| ------ | ----------------- | ---------------------------------------- |
+| 200    | -                 | Always, for a student (including empty). |
+| 401    | `UNAUTHENTICATED` | No valid session cookie.                 |
+| 403    | `FORBIDDEN`       | Caller is not a `STUDENT`.               |
+
+### `GET /api/courses/[slug]/lessons/[lessonId]/learn`
+
+Everything the lesson player needs in one call: the lesson's full
+content, its place in the course's existing position-ordered
+curriculum (never re-sorted by lesson id), previous/next navigation
+targets, and - for a real student, not a preview - completion state
+and freshly-derived progress. Governed entirely by the entitlement
+composition in §10. Always `Cache-Control: private, no-store` - never
+served from a shared cache.
+
+```json
+{
+  "success": true,
+  "data": {
+    "course": {
+      "id": "cm3def456",
+      "slug": "modern-css-layout",
+      "title": "Modern CSS Layout"
+    },
+    "lesson": {
+      "id": "cm4lesson1",
+      "title": "Flexbox Fundamentals",
+      "content": "…",
+      "videoUrl": null,
+      "position": 1,
+      "courseId": "cm3def456",
+      "createdAt": "…",
+      "updatedAt": "…"
+    },
+    "isPreview": false,
+    "enrollmentId": "cm4abc123",
+    "curriculum": [
+      {
+        "id": "cm4lesson1",
+        "title": "Flexbox Fundamentals",
+        "position": 1,
+        "completed": true
+      }
+    ],
+    "previousLessonId": null,
+    "nextLessonId": "cm4lesson2",
+    "completedLessonCount": 2,
+    "totalLessonCount": 5,
+    "progress": 40
+  }
+}
+```
+
+| Status | Code               | When                                                                                                                                                       |
+| ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | -                  | Owner/admin preview, or an enrolled student on a published course.                                                                                         |
+| 403    | `FORBIDDEN`        | Authenticated but neither owner/admin nor an eligible student (e.g. the course is draft and caller isn't owner/admin, handled as 404 instead - see below). |
+| 403    | `NOT_ENROLLED`     | A `STUDENT` with no enrolment in this course.                                                                                                              |
+| 404    | `COURSE_NOT_FOUND` | Concealed draft, or the slug doesn't exist.                                                                                                                |
+| 404    | `LESSON_NOT_FOUND` | The lesson id doesn't belong to this course (or doesn't exist).                                                                                            |
+
+### `PUT /api/courses/[slug]/lessons/[lessonId]/completion`
+
+Sets one lesson's completion to the requested **desired state**
+(`completed: true`/`false`) - not a toggle, so a duplicate click or a
+retried request lands on the same state rather than flipping it.
+Returns the freshly recalculated, authoritative progress for the whole
+course.
+
+- **Access**: a `STUDENT` enrolled in the course. Owning
+  instructors/admins get `403 FORBIDDEN` - preview never creates a
+  completion record.
+- **Body**: `{ "completed": true }` or `{ "completed": false }` -
+  strictly validated; no other shape is accepted. The client can never
+  send a percentage or a count (see `docs/DATABASE.md` "Progress
+  derivation").
+
+```json
+{
+  "success": true,
+  "data": {
+    "lessonId": "cm4lesson1",
+    "completed": true,
+    "completedLessonCount": 3,
+    "totalLessonCount": 5,
+    "progress": 60
+  }
+}
+```
+
+| Status | Code               | When                                                        |
+| ------ | ------------------ | ----------------------------------------------------------- |
+| 200    | -                  | Completion set (or already at that state - idempotent).     |
+| 401    | `UNAUTHENTICATED`  | No valid session cookie.                                    |
+| 403    | `FORBIDDEN`        | Caller is not a `STUDENT` (owner/admin preview included).   |
+| 403    | `NOT_ENROLLED`     | A `STUDENT` with no enrolment in this course.               |
+| 404    | `COURSE_NOT_FOUND` | Concealed draft, or the course was unpublished mid-session. |
+| 404    | `LESSON_NOT_FOUND` | The lesson id doesn't belong to this course.                |
+| 400    | `VALIDATION_ERROR` | Body isn't exactly `{ completed: boolean }`.                |
+
+All three mutating endpoints above reuse the same
+`assertTrustedOrigin`/`parseJsonBody` helpers as every Day 3 mutation -
+no separate CSRF policy was introduced for Day 4.
+
+## 16. Concurrency: enrolment and completion (Day 4)
+
+**Enrolment.** `enrollInCourse` re-checks the course's current
+publication status inside the same transaction as the `Enrollment`
+insert (`enrollmentRepository.createIfCoursePublished`), so a course
+unpublished in the window between the request's earlier visibility
+check and the actual write cannot be enrolled into. A simultaneous
+double-enrol (two requests for the same student+course at once) is
+resolved via the existing `@@unique([studentId, courseId])` constraint:
+the loser's insert throws Prisma's `P2002`, which is re-fetched and
+returned as an `alreadyEnrolled: true` success rather than an error.
+The **better-sqlite3 driver adapter reports the colliding field(s) at
+`error.meta.driverAdapterError.cause.constraint.fields`**, not the
+`target` array the library engine uses - the exact Day 3 slug-retry
+gotcha, now centralised in `src/lib/db/unique-constraint.ts` and reused
+by both enrolment and completion. Verified with 5 concurrent enrolment
+requests from the same student (`tests/integration/enrollment-service.test.ts`)
+
+- all 5 succeed, exactly one `Enrollment` row exists.
+
+**Completion.** `setLessonCompletion` uses the same desired-state
+create/delete pattern - `create` catching the unique-constraint
+collision as "already complete", `deleteMany` already being naturally
+idempotent - so two concurrent "mark complete" requests for the same
+lesson never produce two rows or a crash, and progress is always
+recomputed fresh from the current row count, never incremented or
+decremented in place.
+
+---
+
+## 17. Day 5 readiness
+
+Catalogue search, filtering, sorting and pagination are explicitly
+**not** implemented here - Day 4 only extends enrolment, the student
+dashboard, the lesson player, and progress tracking, per the brief's
+own instruction not to implement Day 5 prematurely.
