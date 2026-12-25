@@ -12,14 +12,13 @@ import {
 const projectRoot = path.resolve(__dirname, "../..");
 
 function runSeed(databaseUrl: string): void {
+  // AUTH_SECRET is always already set by tests/setup.ts (a freshly
+  // generated random value, never a hardcoded literal) before any test
+  // file runs - the subprocess just needs to inherit that same value,
+  // not have its own fallback.
   execSync("npx tsx prisma/seed.ts", {
     cwd: projectRoot,
-    env: {
-      ...process.env,
-      DATABASE_URL: databaseUrl,
-      AUTH_SECRET:
-        process.env.AUTH_SECRET ?? "test-only-auth-secret-do-not-use-in-production",
-    },
+    env: { ...process.env, DATABASE_URL: databaseUrl },
     stdio: "pipe",
   });
 }

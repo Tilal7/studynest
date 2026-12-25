@@ -3,6 +3,7 @@ import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient, Role, Category, Level } from "@prisma/client";
 import { normalizeEmail } from "../src/lib/auth/normalize-email";
 import { hashPassword } from "../src/lib/auth/password";
+import { isUniqueConstraintConflict } from "../src/lib/db/unique-constraint";
 
 // Fictional dev-only credentials. Never used for anything beyond local
 // development/evaluation - see docs/AUTH.md "Seeded test accounts" for
@@ -423,6 +424,64 @@ async function upsertSeedUser(input: {
   return prisma.user.update({ where: { email }, data: { name: input.name } });
 }
 
+/**
+ * One-time synthetic completion backfill for a fictional seed
+ * enrolment, guarded by a persistent `SeedFixtureInit` marker rather
+ * than "this enrolment currently has zero completions" - the latter
+ * would be unsafe, because a student (or a reviewer testing the unmark
+ * flow) can legitimately clear every completion and return to 0%, and
+ * that intentional state must survive a reseed untouched, not be
+ * silently restored. See docs/DATABASE.md "Legacy progress migration".
+ *
+ * Deterministic and explicitly synthetic: marks the first
+ * `round(legacyProgressPercent / 100 * lessonCount)` lessons (by
+ * position) complete. This is a fixture-initialisation convenience for
+ * the known, fictional demo dataset - never a claim of recovering real
+ * historical activity - and only ever runs once per enrolment, ever.
+ *
+ * Atomic: the marker row is created FIRST, inside the same transaction
+ * as the completion inserts. If the marker already exists, that create
+ * throws immediately and the transaction (including any completion
+ * inserts) rolls back entirely - there is no window where completions
+ * are (re)written without the marker also being (re)written, or vice
+ * versa.
+ */
+async function initializeFixtureCompletionsOnce(
+  enrollmentId: string,
+  courseId: string,
+  legacyProgressPercent: number,
+): Promise<void> {
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.seedFixtureInit.create({ data: { enrollmentId } });
+
+      const lessons = await tx.lesson.findMany({
+        where: { courseId },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      if (lessons.length === 0) return;
+
+      const completedCount = Math.min(
+        lessons.length,
+        Math.round((legacyProgressPercent / 100) * lessons.length),
+      );
+      for (const lesson of lessons.slice(0, completedCount)) {
+        await tx.lessonCompletion.create({
+          data: { enrollmentId, lessonId: lesson.id, courseId },
+        });
+      }
+    });
+  } catch (error) {
+    if (isUniqueConstraintConflict(error, ["enrollmentId"])) {
+      // Already initialised on an earlier seed run - possibly since
+      // cleared entirely by the student/reviewer. Never touch it again.
+      return;
+    }
+    throw error;
+  }
+}
+
 async function main() {
   console.log("Seeding StudyNest…");
 
@@ -537,11 +596,20 @@ async function main() {
     const existingEnrollment = await prisma.enrollment.findUnique({
       where: { studentId_courseId: { studentId, courseId } },
     });
-    if (!existingEnrollment) {
-      await prisma.enrollment.create({
+    const enrollmentRecord =
+      existingEnrollment ??
+      (await prisma.enrollment.create({
         data: { studentId, courseId, progress: enrollment.progress },
-      });
-    }
+      }));
+
+    // Synthetic per-lesson completions for this fixture, exactly once
+    // ever - see `initializeFixtureCompletionsOnce` for why "zero
+    // completions right now" is never treated as "never initialised".
+    await initializeFixtureCompletionsOnce(
+      enrollmentRecord.id,
+      courseId,
+      enrollment.progress,
+    );
   }
 
   const counts = {
@@ -552,6 +620,8 @@ async function main() {
     courses: await prisma.course.count(),
     lessons: await prisma.lesson.count(),
     enrollments: await prisma.enrollment.count(),
+    lessonCompletions: await prisma.lessonCompletion.count(),
+    seedFixtureInits: await prisma.seedFixtureInit.count(),
   };
 
   console.log("Seed complete:", counts);
