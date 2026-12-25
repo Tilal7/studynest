@@ -97,10 +97,10 @@ describe("data-layer ownership scoping", () => {
     ]);
 
     await setupClient.enrollment.create({
-      data: { studentId: studentAId, courseId: courseA.id, progress: 42 },
+      data: { studentId: studentAId, courseId: courseA.id },
     });
     await setupClient.enrollment.create({
-      data: { studentId: studentBId, courseId: courseB.id, progress: 77 },
+      data: { studentId: studentBId, courseId: courseB.id },
     });
 
     ({ getEnrollmentsForStudent } = await import("@/server/services/enrollment-service"));
@@ -116,7 +116,11 @@ describe("data-layer ownership scoping", () => {
     const enrollmentsA = await getEnrollmentsForStudent(studentAId);
     expect(enrollmentsA).toHaveLength(1);
     expect(enrollmentsA[0].course.title).toBe("Course Owned By A");
-    expect(enrollmentsA[0].progress).toBe(42);
+    // Progress is derived at read time from LessonCompletion rows (see
+    // docs/DATABASE.md "Progress derivation") - this fixture creates no
+    // completions, so 0% is the correct, current value, not a leftover
+    // legacy `Enrollment.progress` number.
+    expect(enrollmentsA[0].progress).toBe(0);
 
     const enrollmentsB = await getEnrollmentsForStudent(studentBId);
     expect(enrollmentsB).toHaveLength(1);

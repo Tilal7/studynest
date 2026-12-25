@@ -53,6 +53,11 @@ export const lessonRepository = {
     });
   },
 
+  /** The current, authoritative lesson count for one course - the progress denominator. Queried fresh rather than reused from an earlier `_count.lessons` read, since a lesson add/delete between that read and a completion mutation must not leave progress computed against a stale total. */
+  async countByCourse(courseId: string): Promise<number> {
+    return prisma.lesson.count({ where: { courseId } });
+  },
+
   /**
    * Appends a new lesson at the end of a course, computing its position
    * and inserting it in one transaction - not a separate "read the

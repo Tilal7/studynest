@@ -40,6 +40,11 @@ export class ServiceError extends Error {
     return new ServiceError("LESSON_NOT_FOUND", 404, message);
   }
 
+  /** Course exists and is visible, but this actor has no enrolment in it - distinct from `courseNotFound` (which conceals existence) because course existence is already public once it's visible at all. */
+  static notEnrolled(message = "You are not enrolled in this course."): ServiceError {
+    return new ServiceError("NOT_ENROLLED", 403, message);
+  }
+
   static validation(
     fieldErrors: Record<string, string[]>,
     message = "Please correct the highlighted fields.",
