@@ -9,10 +9,9 @@ on:
 env:
   DATABASE_URL: "file:./prisma/dev.db"
   APP_URL: "http://localhost:3000"
-  # Test-only value scoped to this ephemeral runner's throwaway SQLite
-  # database - not a real secret, never used outside CI. See
-  # docs/AUTH.md "Environment configuration".
-  AUTH_SECRET: "ci-test-only-auth-secret-not-a-real-secret"
+  # AUTH_SECRET is deliberately absent here - it's generated fresh for
+  # every run by the "Generate ephemeral AUTH_SECRET" step below, not
+  # hardcoded in this file. See docs/AUTH.md "Environment configuration".
 
 jobs:
   quality:
@@ -34,6 +33,17 @@ jobs:
       # so it isn't affected by that gap. See docs/QA_REPORT.md.
       - name: Install dependencies
         run: npm install
+
+      # Generated fresh on every run, masked in the log immediately, and
+      # exported only through $GITHUB_ENV (never echoed or written to a
+      # file) - no AUTH_SECRET value ever appears in a workflow log or
+      # the repo itself. Every later step in this job shares the same
+      # value because they're all part of the same job/shell.
+      - name: Generate ephemeral AUTH_SECRET
+        run: |
+          SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+          echo "::add-mask::$SECRET"
+          echo "AUTH_SECRET=$SECRET" >> "$GITHUB_ENV"
 
       - name: Lint
         run: npm run lint

@@ -21,6 +21,7 @@
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset",
     "generate-secret": "node scripts/generate-auth-secret.mjs",
+    "audit-submission": "node scripts/audit-submission.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {
