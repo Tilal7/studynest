@@ -20,6 +20,12 @@ import {
 import { ServiceError } from "@/lib/api/service-error";
 import type { SafeUser } from "@/types/user";
 import type { CourseFilters, CourseSummary, CourseDetailDTO } from "@/types/course";
+import {
+  PAGE_SIZE,
+  buildPagination,
+  type CourseDiscoveryQuery,
+  type CoursePagination,
+} from "@/lib/course-filters";
 
 /**
  * Business-facing course operations. Components and route handlers call
@@ -44,6 +50,57 @@ export async function getPublishedCourses(
     lessonCount: course._count.lessons,
     createdAt: course.createdAt.toISOString(),
   }));
+}
+
+/**
+ * The Day 5 catalogue discovery entry point - the ONLY function the
+ * public homepage and `GET /api/courses` call to read the catalogue.
+ * Reusing this one function (rather than each surface building its own
+ * query) is what guarantees a filtered API URL and the equivalent
+ * catalogue page view can never disagree about which courses match.
+ *
+ * `query.page` is trusted to already be a valid, bounded positive
+ * integer (both the API's strict parser and the browser's lenient
+ * normaliser guarantee this before calling here) - this function does
+ * not re-validate it, only clamps an otherwise-valid page past the end
+ * of the actual result set down to the last real page, so "page 50 of
+ * a 3-page result" still returns real data instead of an empty page a
+ * user has to notice and correct themselves.
+ */
+export async function searchPublishedCourses(
+  query: CourseDiscoveryQuery,
+): Promise<{ courses: CourseSummary[]; pagination: CoursePagination }> {
+  const filters = { search: query.search, category: query.category, level: query.level };
+
+  const first = await courseRepository.searchPublished(
+    filters,
+    query.sort,
+    query.page,
+    PAGE_SIZE,
+  );
+  const totalPages = first.totalCount === 0 ? 0 : Math.ceil(first.totalCount / PAGE_SIZE);
+
+  const { rows, totalCount } =
+    totalPages > 0 && query.page > totalPages
+      ? await courseRepository.searchPublished(filters, query.sort, totalPages, PAGE_SIZE)
+      : first;
+  const effectivePage = totalPages > 0 ? Math.min(query.page, totalPages) : query.page;
+
+  return {
+    courses: rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slug: row.slug,
+      description: row.description,
+      category: row.category,
+      level: row.level,
+      priceCents: row.priceCents,
+      instructorName: row.instructorName,
+      lessonCount: row.lessonCount,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    pagination: buildPagination(effectivePage, PAGE_SIZE, totalCount),
+  };
 }
 
 export type InstructorCourseSummary = {
