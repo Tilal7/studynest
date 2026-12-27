@@ -94,11 +94,13 @@ function buildPublishedWhereSql(filters: CourseDiscoveryFilters): Prisma.Sql {
  * price, title, or `createdAt` still sort in a stable, repeatable order
  * instead of drifting between otherwise-identical requests.
  *
- * Title sorting uses SQLite's default BINARY collation (ASCII
- * uppercase sorts entirely before lowercase) - undocumented-locale
- * collation was judged out of proportion for this project's scale, and
- * every seeded course title is conventionally capitalised, so this
- * behaves intuitively in practice. See docs/API.md "Sorting".
+ * Title sorting uses SQLite's built-in `NOCASE` collation, which
+ * case-folds the ASCII A-Z/a-z range before comparing (so "apple" and
+ * "Apple" sort together by letter rather than every uppercase title
+ * sorting before every lowercase one). This is still not a locale-aware
+ * collation - accented Latin characters and non-ASCII scripts are not
+ * case-folded by `NOCASE`, the same documented limitation as search. See
+ * docs/API.md "Sorting".
  */
 function buildOrderBySql(sort: CourseSort): Prisma.Sql {
   switch (sort) {
@@ -107,7 +109,7 @@ function buildOrderBySql(sort: CourseSort): Prisma.Sql {
     case "price-desc":
       return Prisma.sql`"priceCents" DESC, "id" ASC`;
     case "title-asc":
-      return Prisma.sql`"title" ASC, "id" ASC`;
+      return Prisma.sql`"title" COLLATE NOCASE ASC, "id" ASC`;
     case "newest":
       return Prisma.sql`"createdAt" DESC, "id" ASC`;
   }
@@ -136,8 +138,12 @@ export const courseRepository = {
    * The Day 5 catalogue discovery query: published courses matching
    * `filters`, in `sort` order, for one page of `pageSize` starting at
    * `page` (1-indexed). Count and rows are read from the same `WHERE`
-   * clause in parallel - not two separately-maintained conditions that
-   * could drift apart and disagree on the total. Uses `$queryRaw`
+   * clause - not two separately-maintained conditions that could drift
+   * apart and disagree on the total. Both queries run inside one
+   * `prisma.$transaction([...])` (not `Promise.all`), so they read a
+   * single consistent snapshot: a concurrent publish/unpublish landing
+   * between the two statements can no longer produce a `totalCount` and
+   * a page of `rows` that disagree with each other. Uses `$queryRaw`
    * specifically for the search condition (see `buildPublishedWhereSql`
    * / `escapeLikeTerm`) - everything else here could use the plain
    * Prisma query builder, but splitting the filter into "some
@@ -155,7 +161,7 @@ export const courseRepository = {
     const orderSql = buildOrderBySql(sort);
     const skip = (page - 1) * pageSize;
 
-    const [countRows, rawRows] = await Promise.all([
+    const [countRows, rawRows] = await prisma.$transaction([
       prisma.$queryRaw<{ count: bigint }[]>(
         Prisma.sql`SELECT COUNT(*) as "count" FROM "courses" WHERE ${whereSql}`,
       ),
