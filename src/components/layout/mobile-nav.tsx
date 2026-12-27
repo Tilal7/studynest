@@ -12,6 +12,7 @@ const links = [
   { href: "/?category=DEVELOPMENT", label: "Development" },
   { href: "/?category=DESIGN", label: "Design" },
   { href: "/?category=DATA_SCIENCE", label: "Data Science" },
+  { href: "/?category=BUSINESS", label: "Business" },
 ];
 
 export function MobileNav({ user }: { user: SafeUser | null }) {

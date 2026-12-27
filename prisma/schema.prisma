@@ -21,6 +21,7 @@ enum Category {
   DEVELOPMENT
   DESIGN
   DATA_SCIENCE
+  BUSINESS
 }
 
 enum Level {

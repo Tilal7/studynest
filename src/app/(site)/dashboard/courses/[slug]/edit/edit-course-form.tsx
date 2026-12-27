@@ -11,18 +11,7 @@ import { SelectField } from "@/components/courses/select-field";
 import { PriceField } from "@/components/courses/price-field";
 import { FormError } from "@/components/auth/form-error";
 import { SubmitButton } from "@/components/auth/submit-button";
-
-const categoryOptions = [
-  { value: "DEVELOPMENT", label: "Development" },
-  { value: "DESIGN", label: "Design" },
-  { value: "DATA_SCIENCE", label: "Data Science" },
-];
-
-const levelOptions = [
-  { value: "BEGINNER", label: "Beginner" },
-  { value: "INTERMEDIATE", label: "Intermediate" },
-  { value: "ADVANCED", label: "Advanced" },
-];
+import { categoryOptions, levelOptions } from "@/lib/category-meta";
 
 export function EditCourseForm({ course }: { course: CourseDetailDTO }) {
   const action = updateCourseAction.bind(null, course.slug);
