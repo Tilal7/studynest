@@ -1478,11 +1478,9 @@ errors) is unchanged and still enforced.
 
 ## 38. Known limitations (Day 5)
 
-- Title sorting uses SQLite's default BINARY collation (uppercase
-  ASCII sorts before lowercase) - not a locale-aware collation. Every
-  seeded title is conventionally capitalised, so this is not visible
-  in the current catalogue, but it is a real, documented limitation,
-  not silently fixed.
+- Title sorting uses SQLite's built-in NOCASE collation (§39.4) - ASCII
+  case-folding only, not a locale-aware collation. Accented Latin
+  characters and non-ASCII scripts are not case-folded.
 - Search case-insensitivity relies on SQLite's default ASCII `LIKE`
   folding - full Unicode case-folding (e.g. Turkish dotted/dotless i,
   accented Latin characters in some locales) is not claimed or
@@ -1503,3 +1501,151 @@ This is an honest assessment, not a self-awarded perfect score: Day 5's
 discovery experience is functionally complete against the brief and
 extensively verified by the evidence above, with the specific,
 concrete limitations listed here.
+
+## 39. Independent review follow-up (post-submission)
+
+An independent review of the Day 5 archive (ZIP integrity, commit
+correspondence, audit results, and CI status all independently
+confirmed as passing) identified five targeted, legitimate gaps. Each
+was reproduced, fixed, and covered by a new regression test before this
+section was written - none were dismissed or patched without
+verification.
+
+### 39.1 Debounce/history race: watching `search` alone missed pagination and some Back navigations
+
+`catalogue-controls.tsx`'s resync effect only re-ran when
+`effective.search` changed. A pagination `<Link>` click, or a Back/
+Forward navigation whose target happened to carry the same already-
+committed search text, left `effective.search` unchanged - the effect
+never ran, a still-pending debounce timer was never cancelled, and if
+it later fired, `navigate()` unconditionally reset `page` back to 1,
+silently overwriting whatever page the user had just navigated to.
+**Fix**: the resync effect now watches the full query string
+(`searchParams.toString()`), so any external navigation - Back/Forward,
+a pagination link, a pasted URL - is treated as the new source of truth
+and cancels a stale pending commit, regardless of whether `search`
+itself happened to change.
+
+While reproducing this, a **second, independent race** was found:
+`navigate()` built its next state by reading `window.location.search`
+fresh on every call, but `router.push()` does not guarantee the browser
+URL reflects a prior push before the call returns (it's dispatched
+inside a `startTransition`). Two `navigate()` calls fired in rapid
+succession - e.g. selecting a Category immediately followed by
+selecting a Level - could have the second call read the URL from before
+the first call's push had landed, silently dropping the first change.
+Reproduced directly: selecting Category then Level with a draft search
+pending produced `?search=pyt&level=BEGINNER` with the category
+missing entirely. **Fix**: `navigate()` now merges onto a ref tracking
+"the state we last told the router to navigate to," updated
+synchronously the instant `navigate()` is called, rather than re-
+reading the DOM. The resync effect keeps that ref honest against any
+real external change the instant one is observed.
+
+**New tests** (`tests/e2e/catalogue.spec.ts`, "debounce race
+conditions"): pending search + Back navigation to the same committed
+search text; pending search + Reset all; rapid typing + category/level
+changes; pending search + a pagination click made while still pending.
+All four were specifically named in the review and did not exist as
+separate tests before - the previous handover's claim of "dedicated
+race-condition tests" referred to the general debounce/URL tests that
+existed, not these four exact scenarios; that distinction is recorded
+here rather than left implicit.
+
+A genuine, reproducible **test-infrastructure finding** while writing
+the pagination-click test: winning a real sub-350ms race against the
+debounce timer proved unreliable via actual browser actions - both
+Playwright's own per-action CDP overhead and ordinary host-machine load
+could by themselves exceed the window, intermittently failing even
+long-standing, previously-reliable tests with generous (4000ms)
+margins whenever the host machine was under heavy unrelated load
+(verified directly: a CPU check during one such failure showed 100%
+system-wide utilisation from processes unrelated to this project).
+Freezing the page's clock outright (`page.clock.install()`) was tried
+and rejected - it reliably stalled Next.js's own internal navigation
+scheduling, hanging the test. The test instead intercepts only
+`setTimeout` calls matching the component's exact debounce delay via
+`page.addInitScript()`, leaving every other timer in the page (React's,
+Next's router) completely untouched, and manually fires the captured
+callback at a moment of the test's choosing - fully deterministic,
+verified via 5 repeated runs with zero failures.
+
+### 39.2 Browser URL didn't reflect a server-side page clamp
+
+`searchPublishedCourses` already clamped a valid-but-out-of-range page
+to the last real page, but `CourseDiscoveryPage` rendered the clamped
+data at whatever URL was originally requested - visiting `/?page=50`
+on a 3-page catalogue showed page 3's content while the address bar
+still said `page=50`, which would refresh, share, and go Back to the
+wrong URL. **Fix**: when the service's returned `pagination.page`
+differs from the requested `query.page`, the page issues a `redirect()`
+to the canonical `?page=N`. This never fires for a zero-result query
+(the service leaves `page` exactly as requested there, by design), so
+it cannot loop, and an already-canonical page is never redirected.
+`docs/API.md` "Pagination" now states this browser-vs-API distinction
+explicitly - the API has no address bar to correct, so it returns the
+corrected data and page number in the JSON body without any redirect.
+
+**New tests**: direct navigation to an out-of-range page; an extremely
+large (but within-`MAX_PAGE`) page; an already-canonical page (asserts
+no redirect); a huge page on a zero-result search (asserts no redirect,
+empty state still shows). The first two read the catalogue's real
+current `totalPages` from the API rather than hard-coding a page count,
+since the shared e2e database's unfiltered total legitimately grows as
+other specs publish their own courses over a full run (the same reason
+`homepage.spec.ts` avoids unfiltered-count assertions).
+
+### 39.3 Count and rows read as two independent queries
+
+`courseRepository.searchPublished` ran its `COUNT(*)` and its page-of-
+rows query via `Promise.all` - both used the identical `WHERE` clause,
+but as two separate statements, a concurrent publish/unpublish landing
+between them could produce a `totalResults` that disagreed with the
+actual page of rows returned alongside it. **Fix**: both queries now run
+inside one `prisma.$transaction([...])`, reading a single consistent
+snapshot. This is a direct, proportionate fix (no new dependency, no
+behavioural change to the query itself) rather than a documented
+limitation, since Prisma's transaction API already supports exactly
+this on the existing better-sqlite3 adapter.
+
+### 39.4 Title sort used BINARY collation instead of NOCASE
+
+`title-asc` sorted via SQLite's default BINARY collation, under which
+every uppercase-first title sorts before every lowercase-first title
+regardless of the letters that follow - invisible in the seeded
+catalogue (every title is conventionally capitalised) but incorrect for
+genuinely mixed-case data. **Fix**: `"title" COLLATE NOCASE ASC, "id"
+ASC`. **New test**
+(`tests/integration/course-sort-collation.test.ts`, its own isolated
+database so as not to perturb the carefully-tuned counts the broader
+discovery fixture asserts on): three fixtures titled "apple pie
+recipes", "Banana Bread Basics", "Cherry Scones 101" sort in that exact
+order - proof the fix works on genuinely mixed-case data, not just the
+uniformly-capitalised seed catalogue the original sort test used.
+
+### 39.5 Reviewer guide paired the pagination demo with a 2-result filter
+
+The Day 5 walkthrough set Category=Business and Level=Beginner (exactly
+2 courses, verified against the actual seed data) and then instructed
+clicking "Next page" - a control that cannot exist for a 2-result,
+single-page view. **Fix**: the pagination demo now runs against the
+full, unfiltered 21-course catalogue (guaranteed 3 pages), and the
+Business/Beginner narrowing is re-framed as a demonstration that
+pagination controls correctly disappear for a small result set, rather
+than an impossible instruction. Every step in the revised walkthrough
+was re-verified against the actual seeded data.
+
+### 39.6 Regression after these fixes
+
+```
+npm run lint           # Pass - 0 errors, 0 warnings
+npm run format:check   # Pass
+npm run typecheck      # Pass - 0 errors
+npm run test           # 270/270 (was 269; +1 mixed-case title-sort test)
+npm run build          # Pass - all routes compiled
+npm run test:e2e       # 162/162 (was 146; +16: 8 new catalogue tests x 2 browser projects)
+```
+
+No test was weakened or removed to reach this result; every new test
+reproduces a scenario the review named or a bug the fix work actually
+uncovered.

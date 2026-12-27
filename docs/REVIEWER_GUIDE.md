@@ -35,20 +35,23 @@ see `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, and
 2. Type `python` into **Search courses**. After a brief pause (it
    debounces - it does not search on every keystroke), three courses
    appear, all genuinely matching "python" in their title.
-3. Type `Figma` instead. One course appears - "Design Systems
-   Fundamentals" - even though "Figma" is not in its title, only its
-   description.
-4. Set **Category** to "Business" and **Level** to "Beginner" with
-   Search cleared. Only Business/Beginner courses remain.
-5. Change **Sort by** to "Price: Low to High" - free courses appear
-   first.
-6. Click **Next page** at the bottom - the URL gains `&page=2`, your
-   search/filter/sort selections are unchanged, and different courses
-   appear.
-7. Copy the current URL, open it in a new private/incognito window -
-   the exact same filtered, sorted, paginated view appears.
-8. Press the browser's **Back** button - the previous filter state
-   returns, not a blank or default page.
+3. Clear the search and type `Figma` instead. One course appears -
+   "Design Systems Fundamentals" - even though "Figma" is not in its
+   title, only its description.
+4. Clear the search. Click **Next page** at the bottom of the full
+   21-course catalogue - the URL gains `&page=2`, and a different set of
+   courses appears (21 courses at 9 per page is 3 pages, so a second
+   page always exists here).
+5. Set **Category** to "Business" and **Level** to "Beginner". Only 2
+   courses match - too few for a second page, so the pagination controls
+   correctly disappear rather than showing a dead "Next page".
+6. Change **Sort by** to "Price: Low to High" - the free course
+   ("Customer-Centric Branding") appears first.
+7. Copy the current URL (`category=BUSINESS&level=BEGINNER&sort=price-asc`),
+   open it in a new private/incognito window - the exact same 2-course
+   filtered, sorted view appears.
+8. Press the browser's **Back** button - the previous state (before this
+   filter was applied) returns, not a blank or default page.
 9. Search for something that doesn't exist, e.g. `zzzznotarealcourse`.
    An empty state appears with a **Clear filters** action - click it to
    confirm it returns to the full catalogue.
@@ -58,6 +61,14 @@ see `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, and
 11. Open any course and confirm enrolment, the lesson player, and
     progress tracking (Day 4) still work exactly as before - Day 5
     changed discovery only.
+
+Every step above was verified against the actual seeded data while
+writing this guide (see `docs/QA_REPORT.md` §37.6), not assumed from the
+feature's design - an earlier draft of this walkthrough paired the
+pagination demo with the Business/Beginner filter, which only ever has
+2 results and so never shows a second page; that step now runs against
+the unfiltered catalogue instead, where a second page is guaranteed to
+exist.
 
 ## What Day 4 adds
 

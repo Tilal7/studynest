@@ -375,11 +375,14 @@ count unconditionally, regardless of any filter combination.
 Every ordering includes `id` as a deterministic tie-breaker, so two
 courses with an identical price/title/`createdAt` sort in a stable,
 repeatable order across requests, never drifting. `title-asc` uses
-SQLite's default **BINARY** collation (ASCII uppercase sorts entirely
-before lowercase) - a documented limitation, not a locale-aware
-collation; every seeded course title is conventionally capitalised, so
-this behaves intuitively in practice. Sorting is applied to the entire
-filtered result set before pagination, never only within one page.
+SQLite's built-in **NOCASE** collation, which case-folds the ASCII
+A-Z/a-z range before comparing - "apple" and "Apple" sort together by
+letter, rather than every uppercase-first title sorting before every
+lowercase-first one. This is still not a locale-aware collation -
+accented Latin characters and non-ASCII scripts are not case-folded by
+`NOCASE`, the same documented limitation as search. Sorting is applied
+to the entire filtered result set before pagination, never only within
+one page.
 
 #### Pagination
 
@@ -405,6 +408,17 @@ page and returns `200` with that page's real data and the corrected
 empty array when real results exist on an earlier page. A **malformed**
 page value (see below) is a `400`, which is the actual distinction
 this API draws between "wrong" and "out of range."
+
+**This API never changes the requested `page` parameter itself** - it
+has no address bar to correct, so it simply returns the corrected data
+and the actual effective page in the `pagination` object, leaving the
+caller to notice the difference if it matters to them. The
+server-rendered catalogue page is different: because a human can
+refresh, share, or press Back on that URL, it issues a redirect to the
+canonical `?page=N` the instant a clamp occurs, so the address bar never
+silently disagrees with what's on screen. A zero-result query never
+triggers this redirect - the requested page is left exactly as given,
+since there is no "real" page to correct it to.
 
 #### Invalid-parameter handling (strict - this endpoint)
 
@@ -486,6 +500,14 @@ dedicated full-text index or external search service would be
 disproportionate to add for it. Instructor name and lesson count are
 fetched via a single joined query (plus a `(SELECT COUNT...)`
 subquery) per discovery request - never N+1 per-course lookups.
+
+The count query and the page-of-rows query share the exact same
+`WHERE` clause and run inside one `prisma.$transaction([...])` (not two
+independent queries raced via `Promise.all`), so they read a single
+consistent snapshot - a course being published or unpublished by a
+concurrent request can no longer land between the two statements and
+produce a `totalResults` that disagrees with the actual page of rows
+returned alongside it.
 
 ### `POST /api/courses`
 
