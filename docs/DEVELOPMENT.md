@@ -50,11 +50,22 @@ npm run dev
   result shape to an explicit type in `src/types/` before returning it.
   This is where sensitive fields (like `passwordHash`) get left out —
   by never selecting them, not by filtering them after the fact.
-- **Validate at the boundary.** Use Zod (see `src/lib/course-filters.ts`
+- **Validate at the boundary.** Use Zod (see `src/lib/courses/schemas.ts`
   for the pattern) to validate anything that crosses from outside the
-  server into application code — query parameters, form input, request
-  bodies. Internal function calls between your own modules don't need
-  re-validation.
+  server into application code — form input, request bodies. Internal
+  function calls between your own modules don't need re-validation.
+- **Query-string state gets a strict/lenient parser pair, not a single
+  schema.** `src/lib/course-filters.ts` is the pattern: one shared set
+  of constants/case-insensitive matching helpers, then
+  `parseApiCourseDiscoveryQuery` (rejects malformed input with a 400 —
+  for `GET /api/courses`) and `normalizeBrowserCourseDiscoveryQuery`
+  (always recovers to a safe default — for the server-rendered
+  catalogue page) built on top of them. An API route can afford to
+  reject a malformed request; a page render generally can't afford an
+  unhandled error page just because someone hand-edited the URL. Don't
+  use `parseInt` alone for a query-string number — it accepts
+  partially-invalid strings like `"2abc"`; see
+  `parseStrictPageNumber`'s regex-first approach.
 - **Money is integer cents.** Never introduce a `Float`/`Double` for a
   price. See `docs/DATABASE.md` for the reasoning.
 - **Client components stay small and leaf-level.** `"use client"` is

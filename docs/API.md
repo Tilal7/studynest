@@ -1,4 +1,4 @@
-# StudyNest API (Day 4)
+# StudyNest API (Day 5)
 
 Course and lesson management as a REST API, built on top of the Day 2
 authentication system. Every endpoint below is implemented as a Next.js
@@ -305,14 +305,133 @@ the condition that produces it.
 
 ### `GET /api/courses`
 
-Public catalogue - published courses only.
+Public catalogue - published courses only, with search, category/level
+filters, sorting and pagination (Day 5). This is documented in full here
+because it's the one endpoint StudyNest's discovery experience is built
+on - the homepage calls the exact same `searchPublishedCourses` service
+function, never a second, parallel query.
 
 - **Access**: public. No ownership check (nothing here is owner-scoped).
-- **Query parameters**: `category` (`DEVELOPMENT`\|`DESIGN`\|`DATA_SCIENCE`, optional), `level` (`BEGINNER`\|`INTERMEDIATE`\|`ADVANCED`, optional).
-- **Request fields**: none (GET).
+
+#### Query parameters
+
+| Parameter  | Accepted values                                                        | Default    |
+| ---------- | ---------------------------------------------------------------------- | ---------- |
+| `search`   | Any string, 1-100 characters after trimming                            | none       |
+| `category` | `DEVELOPMENT`, `DESIGN`, `DATA_SCIENCE`, `BUSINESS` (case-insensitive) | none (all) |
+| `level`    | `BEGINNER`, `INTERMEDIATE`, `ADVANCED` (case-insensitive)              | none (all) |
+| `sort`     | `newest`, `price-asc`, `price-desc`, `title-asc` (case-insensitive)    | `newest`   |
+| `page`     | A positive whole number (`1`, `2`, …)                                  | `1`        |
+
+`category`/`level`/`sort` accept the canonical uppercase (or
+documented-lowercase) enum form case-insensitively - `?category=BUSINESS`
+and `?category=business` both resolve to the same filter, and an
+existing bookmarked uppercase URL from an earlier day keeps working
+unchanged (`src/lib/course-filters.ts`, `matchCaseInsensitive`).
+
+#### Search semantics
+
+`search` matches **case-insensitively** against **both** `title` and
+`description` (an `OR` of the two, combined with every other filter via
+`AND` - never one single `OR` across everything). Matching is literal
+substring matching: a `%` or `_` in the search term matches only that
+literal character, never a SQL wildcard - verified empirically against
+this project's actual better-sqlite3 adapter (`PrismaBetterSqlite3`
+does **not** escape `contains()`'s generated `LIKE` pattern itself, so
+this project builds the query with a manually-escaped, parameterised
+`LIKE ... ESCAPE '\'` instead - see `courseRepository.searchPublished`
+for the exact implementation and
+`tests/integration/course-discovery.test.ts` for the regression that
+proves a bare `%`/`_` does not match every course). Case-insensitivity
+relies on SQLite's own default `LIKE` behaviour (ASCII case-folding) -
+**not** Postgres's `mode: "insensitive"`, which this SQLite datasource
+does not support and which this project does not claim to implement.
+Non-ASCII/Unicode case-folding (e.g. `İ`/`i`, `é`/`É` in some locales)
+is a known, documented limitation, not silently promised.
+
+Apostrophes, backslashes, and SQL-injection-shaped input are all
+treated as ordinary literal data - every value is bound as a query
+parameter, never concatenated into the SQL string, and the sort
+expression is chosen from a fixed, hand-written allowlist keyed by the
+validated `sort` value, never built from client input.
+
+#### Combined filters
+
+The query is always `status = PUBLISHED AND (search-OR-clause, if any)
+AND (category, if any) AND (level, if any)` - optional conditions are
+appended only when actually present, never folded into one big `OR`.
+Draft courses are excluded from both the results and the `totalResults`
+count unconditionally, regardless of any filter combination.
+
+#### Sorting
+
+| `sort`       | Order                                       | Tie-breaker    |
+| ------------ | ------------------------------------------- | -------------- |
+| `newest`     | `createdAt` descending                      | `id` ascending |
+| `price-asc`  | `priceCents` ascending (free courses first) | `id` ascending |
+| `price-desc` | `priceCents` descending                     | `id` ascending |
+| `title-asc`  | `title` ascending                           | `id` ascending |
+
+Every ordering includes `id` as a deterministic tie-breaker, so two
+courses with an identical price/title/`createdAt` sort in a stable,
+repeatable order across requests, never drifting. `title-asc` uses
+SQLite's default **BINARY** collation (ASCII uppercase sorts entirely
+before lowercase) - a documented limitation, not a locale-aware
+collation; every seeded course title is conventionally capitalised, so
+this behaves intuitively in practice. Sorting is applied to the entire
+filtered result set before pagination, never only within one page.
+
+#### Pagination
+
+Fixed page size of **9**. Response includes a `pagination` object
+alongside the existing `courses` array:
+
+```json
+{
+  "page": 1,
+  "pageSize": 9,
+  "totalResults": 21,
+  "totalPages": 3,
+  "hasPreviousPage": false,
+  "hasNextPage": true
+}
+```
+
+`totalPages` is `0` only when `totalResults` is `0` (no results is zero
+pages of zero, not one empty page). A **valid but out-of-range** page
+(e.g. `page=50` when only 3 pages exist) is clamped to the last real
+page and returns `200` with that page's real data and the corrected
+`page` in the response - it is never rejected and never returns an
+empty array when real results exist on an earlier page. A **malformed**
+page value (see below) is a `400`, which is the actual distinction
+this API draws between "wrong" and "out of range."
+
+#### Invalid-parameter handling (strict - this endpoint)
+
+| Input                                               | Result                                                                                  |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Missing `search`/`category`/`level`/`sort`/`page`   | Documented default used                                                                 |
+| `search=` or whitespace-only                        | Treated as "no search", not an error                                                    |
+| `search` over 100 characters                        | `400 INVALID_REQUEST`                                                                   |
+| Unknown `category`/`level`/`sort`                   | `400 INVALID_REQUEST`                                                                   |
+| `page=0`, `page=-1`, `page=1.5`, `page=2abc`        | `400 INVALID_REQUEST` (strict digits-only parsing - never a partial `parseInt` accept)  |
+| `page` beyond the documented ceiling (100,000)      | `400 INVALID_REQUEST`                                                                   |
+| A valid page beyond the actual result set           | `200`, clamped to the last real page (see above)                                        |
+| Repeated query parameter (`?category=A&category=B`) | Only the first value is used (the web platform's own `URLSearchParams.get()` behaviour) |
+| Percent-encoded characters                          | Decoded automatically by the platform before parsing                                    |
+
+**The server-rendered homepage uses a separate, deliberately lenient
+parser** (`normalizeBrowserCourseDiscoveryQuery`) for the exact same
+parameters: every case above that this API rejects with `400` is
+instead silently recovered to the closest sensible default on the
+homepage (unknown category → no filter, malformed page → page 1,
+overlong search → truncated) - a stale bookmark or a hand-edited URL
+never produces an error page for a human visitor. Both parsers share
+one case-insensitive matching helper and one set of documented
+defaults; only the failure behaviour differs, by design.
 
 ```bash
-curl "http://localhost:3000/api/courses?category=DESIGN&level=BEGINNER"
+curl "http://localhost:3000/api/courses?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc&page=1"
 ```
 
 ```json
@@ -322,25 +441,51 @@ curl "http://localhost:3000/api/courses?category=DESIGN&level=BEGINNER"
     "courses": [
       {
         "id": "cm3abc123",
-        "title": "The Principles of Visual Design",
-        "slug": "the-principles-of-visual-design",
-        "description": "The vocabulary and judgement behind interfaces that feel intentional.",
-        "category": "DESIGN",
+        "title": "Python for Data Analysis",
+        "slug": "python-for-data-analysis",
+        "description": "Hands-on Python for working with real datasets: pandas DataFrames, cleaning messy data, and the grouping and aggregation operations behind most analysis work.",
+        "category": "DATA_SCIENCE",
         "level": "BEGINNER",
-        "priceCents": 3900,
-        "instructorName": "Marcus Ferreira",
+        "priceCents": 5400,
+        "instructorName": "Hannah Whitfield",
         "lessonCount": 5,
-        "createdAt": "2026-12-19T15:46:28.233Z"
+        "createdAt": "2026-12-20T07:46:28.382Z"
       }
-    ]
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 9,
+      "totalResults": 1,
+      "totalPages": 1,
+      "hasPreviousPage": false,
+      "hasNextPage": false
+    }
   }
 }
 ```
 
+The equivalent browser URL,
+`http://localhost:3000/?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc`,
+renders the identical single result on the homepage (both verified
+directly against the seeded dataset while writing this section).
+
 | Status | Code              | When                                                                  |
 | ------ | ----------------- | --------------------------------------------------------------------- |
 | 200    | -                 | Always, on success (including an empty `courses: []` for no matches). |
-| 400    | `INVALID_REQUEST` | `category` or `level` is present but not one of the listed values.    |
+| 400    | `INVALID_REQUEST` | Any malformed parameter per the table above.                          |
+
+#### Performance notes
+
+`category`/`level`/`status` each have an existing index
+(`docs/DATABASE.md`); the search condition is a `LIKE` substring match,
+which genuinely requires scanning candidate rows - no ordinary B-tree
+index makes an arbitrary `contains()` query constant-time, and this
+document does not claim otherwise. At this project's realistic scale
+(dozens of courses), that scan is not a measurable concern; a
+dedicated full-text index or external search service would be
+disproportionate to add for it. Instructor name and lesson count are
+fetched via a single joined query (plus a `(SELECT COUNT...)`
+subquery) per discovery request - never N+1 per-course lookups.
 
 ### `POST /api/courses`
 
@@ -1086,9 +1231,19 @@ decremented in place.
 
 ---
 
-## 17. Day 5 readiness
+## 17. Day 5: catalogue discovery (implemented)
 
-Catalogue search, filtering, sorting and pagination are explicitly
-**not** implemented here - Day 4 only extends enrolment, the student
-dashboard, the lesson player, and progress tracking, per the brief's
-own instruction not to implement Day 5 prematurely.
+Search, combined category/level filters, four sorting options, and
+server-side pagination are documented in full in §12
+(`GET /api/courses`) and §10 ("Entitlement composition" stays Day 4's
+section; discovery has no entitlement concerns - the catalogue is
+public by definition). The fourth category, `BUSINESS`, is a Day 5
+addition - see `docs/DATABASE.md` "Day 5: BUSINESS category migration"
+for the database-level change this required.
+
+## 18. Day 6 readiness
+
+Image uploads and expanded administration are explicitly **not**
+implemented here - Day 5 is scoped to search, filters, sorting and
+pagination only, per the brief's own instruction not to implement
+Day 6 prematurely.

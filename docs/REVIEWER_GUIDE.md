@@ -1,10 +1,63 @@
-# StudyNest Day 4 reviewer guide
+# StudyNest reviewer guide
 
-A focused walkthrough for verifying Day 4 (enrolment, student
-dashboard, lesson player, progress tracking) without needing to read
-the source first. For full technical reference see `docs/API.md`,
-`docs/DATABASE.md`, `docs/AUTH.md`, and `docs/ARCHITECTURE.md`.
-Screenshots referenced below live in `docs/screenshots/`.
+A focused walkthrough for verifying StudyNest - currently through
+**Day 5** (course discovery: search, filters, sorting, pagination) -
+without needing to read the source first. For full technical reference
+see `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, and
+`docs/ARCHITECTURE.md`. Screenshots referenced below live in
+`docs/screenshots/`.
+
+## What Day 5 adds
+
+- **Search** across course title and description, case-insensitive,
+  combined with category/level filters and four sort options.
+- **Server-side pagination** (9 courses per page) with accurate counts
+  and Previous/Next/numbered-page navigation.
+- **A fourth category, Business**, alongside Development/Design/Data
+  Science - 21 published seed courses across all four categories and
+  all three difficulty levels, including several free courses.
+- **The entire discovery state lives in the URL** - search term,
+  category, level, sort and page are all shareable, survive a refresh,
+  and respond correctly to browser Back/Forward.
+
+**One verified filtered browser URL** (open this directly):
+`http://localhost:3000/?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc`
+— shows exactly "Python for Data Analysis".
+
+**One verified filtered API URL**:
+`http://localhost:3000/api/courses?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc&page=1`
+— returns the same single course as JSON, with a `pagination` object.
+
+## Day 5 walkthrough
+
+1. Open `http://localhost:3000/`. The catalogue shows **21 courses
+   found** (on a fresh seed) across a 3-column grid, newest first.
+2. Type `python` into **Search courses**. After a brief pause (it
+   debounces - it does not search on every keystroke), three courses
+   appear, all genuinely matching "python" in their title.
+3. Type `Figma` instead. One course appears - "Design Systems
+   Fundamentals" - even though "Figma" is not in its title, only its
+   description.
+4. Set **Category** to "Business" and **Level** to "Beginner" with
+   Search cleared. Only Business/Beginner courses remain.
+5. Change **Sort by** to "Price: Low to High" - free courses appear
+   first.
+6. Click **Next page** at the bottom - the URL gains `&page=2`, your
+   search/filter/sort selections are unchanged, and different courses
+   appear.
+7. Copy the current URL, open it in a new private/incognito window -
+   the exact same filtered, sorted, paginated view appears.
+8. Press the browser's **Back** button - the previous filter state
+   returns, not a blank or default page.
+9. Search for something that doesn't exist, e.g. `zzzznotarealcourse`.
+   An empty state appears with a **Clear filters** action - click it to
+   confirm it returns to the full catalogue.
+10. Resize to ~375px (or use DevTools' device toolbar) - search,
+    category, level and sort controls remain visible and usable, with
+    no horizontal scrolling.
+11. Open any course and confirm enrolment, the lesson player, and
+    progress tracking (Day 4) still work exactly as before - Day 5
+    changed discovery only.
 
 ## What Day 4 adds
 
@@ -149,8 +202,18 @@ player should all remain usable with no horizontal scrolling.
   script reruns.
 - `tests/e2e/learning.spec.ts` - the browser-driven version of the
   walkthrough above (Desktop Chrome + Mobile Safari).
-- `docs/API.md` §10/§15-16, `docs/DATABASE.md` ("Day 4" sections),
-  `docs/AUTH.md` §22 - full technical reference.
+- `tests/integration/course-discovery.test.ts`,
+  `course-discovery-pagination.test.ts` - search (including literal
+  `%`/`_`/apostrophe/SQL-injection-shaped handling), combined filters,
+  all four sort orders with deterministic tie-breaks, and multi-page
+  pagination, against real database fixtures.
+- `tests/integration/category-expansion.test.ts` - the BUSINESS
+  category migration, verified against the actual applied migration.
+- `tests/e2e/catalogue.spec.ts` - the Day 5 discovery walkthrough above,
+  browser-driven (Desktop Chrome + Mobile Safari), including debounce,
+  URL state, and Back/Forward.
+- `docs/API.md` §10/§15-18, `docs/DATABASE.md` ("Day 4"/"Day 5"
+  sections), `docs/AUTH.md` §22 - full technical reference.
 
 Run everything:
 
@@ -166,8 +229,15 @@ npm run audit-submission   # security/forbidden-file scan - see docs/QA_REPORT.m
 
 - No real payment collection exists for any course, regardless of its
   listed price - this is explicit, by design, not a gap.
-- Catalogue search, filtering beyond category/level, sorting, and
-  pagination are Day 5 scope and are not implemented here.
+- Image uploads and expanded administration are Day 6 scope and are
+  not implemented here.
+- Title sorting uses SQLite's default BINARY collation (ASCII
+  uppercase sorts before lowercase) - every seeded title is
+  conventionally capitalised, so this is not visible in practice, but
+  it is not a locale-aware collation.
+- Search does not claim full Unicode case-folding - only SQLite's
+  default ASCII case-insensitive `LIKE` behaviour, verified and
+  documented, not assumed.
 - The legacy `Enrollment.progress` backfill for the seeded fictional
   dataset is a deterministic, explicitly-synthetic approximation, not
   recovered historical activity - see `docs/DATABASE.md`.

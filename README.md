@@ -4,30 +4,28 @@
 
 <p align="center"><em>Make room for what you want to learn.</em></p>
 
-StudyNest is a learning platform for discovering courses in development,
-design and data science, with registration, login, role-protected
-dashboards, full instructor course/lesson management with ownership
-enforcement, and - as of Day 4 - student enrolment, a lesson player,
-and server-verified progress tracking. This is the **Day 4** build of
-a 12-week internship project. **New here? Start with
-[`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
+StudyNest is a learning platform for discovering courses in
+development, design, data science and business, with registration,
+login, role-protected dashboards, full instructor course/lesson
+management, student enrolment, a lesson player with server-verified
+progress tracking, and - as of Day 5 - server-side search, combined
+filters, sorting and pagination across the course catalogue. This is
+the **Day 5** build of a 12-week internship project. **New here? Start
+with [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1 + Day 2 + Day 3 + Day 4)
+## Features implemented (Day 1 + Day 2 + Day 3 + Day 4 + Day 5)
 
 **Day 1 — catalogue and database:**
 
 - A relational database (User, Course, Lesson, Enrollment) with real
   migrations, documented constraints, and verified integrity checks —
   see [`docs/DATABASE.md`](docs/DATABASE.md).
-- Deterministic, idempotent seed data: 2 instructors, 6 students, 1
-  administrator, 6 courses across 3 categories, 27 lessons, 16
-  enrolments.
 - A responsive homepage that reads courses from the database through a
   shared server-side service — the same function backs both the
   rendered page and the public API.
-- A public `GET /api/courses` endpoint with category/level filtering.
+- A public `GET /api/courses` endpoint.
 - An original brand identity, color system (contrast-checked), and a
   signature motion composition — see
   [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
@@ -100,14 +98,40 @@ a 12-week internship project. **New here? Start with
   Prisma Client directly, bypassing the service layer) - see
   [`docs/DATABASE.md`](docs/DATABASE.md).
 
-Unit, integration and Playwright end-to-end tests cover all four days;
+**Day 5 — course discovery: search, filters, sorting and pagination:**
+
+- Server-side, case-insensitive **search** across course title and
+  description, combined correctly with category/level filters (never
+  one single `OR` across everything) — literal `%`/`_`/apostrophe
+  handling verified against this project's actual SQLite adapter, not
+  assumed from Postgres documentation.
+- Four **sort** options (newest, price ascending/descending, title A–Z)
+  with a deterministic tie-breaker, applied to the full filtered result
+  set before pagination, never only within one page.
+- **Server-side pagination** (9 per page) with accurate counts and
+  Previous/Next/numbered-page navigation — the full result set is never
+  fetched and sliced in the browser.
+- The entire discovery state lives in the **URL** — shareable, restored
+  on refresh, and correct across browser Back/Forward.
+- A debounced (350ms) search input, active-filter chips with individual
+  removal, a one-click reset, and a helpful empty state — all reachable
+  and usable on mobile.
+- A fourth course category, **Business**, added via a hand-authored
+  migration that preserves every Day 1–4 constraint and the Day 4
+  composite-foreign-key integrity guarantee — see
+  [`docs/DATABASE.md`](docs/DATABASE.md).
+- 21 published seed courses across all four categories and all three
+  difficulty levels, including several free courses — see
+  [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md) for a verified
+  filtered URL.
+
+Unit, integration and Playwright end-to-end tests cover all five days;
 a GitHub Actions CI workflow runs all of them on every push, with a
 freshly generated (never hardcoded) `AUTH_SECRET` per run.
 
-Not implemented yet (by design - this is scoped to Day 4, not Day 5):
-catalogue search, filtering beyond category/level, sorting, and
-pagination. See
-[Day 1-4 scope and limitations](#day-1-4-scope-and-limitations).
+Not implemented yet (by design - this is scoped to Day 5, not Day 6):
+image uploads and expanded administration. See
+[Day 1-5 scope and limitations](#day-1-5-scope-and-limitations).
 
 ## Technology stack
 
@@ -303,7 +327,7 @@ considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
 authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
 coding conventions.
 
-## Day 1-4 scope and limitations
+## Day 1-5 scope and limitations
 
 **Implemented:** database schema + migrations, seed data, registration,
 login, logout, sessions, brute-force protection, role-protected
@@ -311,21 +335,22 @@ dashboards, full course + lesson management (create, read, update,
 delete, publish/unpublish, reorder) with server-side validation and
 ownership/role enforcement, student enrolment (free and paid, no real
 payment collection), a lesson player with previous/next navigation and
-mark-complete/incomplete, and server-derived progress tracking kept
-consistent across the dashboard, course page, and player — see
-`docs/AUTH.md` §19 and `docs/API.md` for the full, current list of
-known limitations (e.g. no email verification, no password reset, no
-IP-based throttling).
+mark-complete/incomplete, server-derived progress tracking kept
+consistent across the dashboard, course page, and player, and course
+discovery (search, category/level filters, sorting, pagination) backed
+entirely by server-side database queries — see `docs/AUTH.md` §19 and
+`docs/API.md` for the full, current list of known limitations (e.g. no
+email verification, no password reset, no IP-based throttling, no
+locale-aware title-sort collation).
 
 **Not implemented** — and nothing fakes them: payments of any kind
 (enrolment is always instant and free of real payment collection,
 regardless of a course's listed price), administrator-authored courses
 (admins manage existing instructor-authored courses, but don't create
 new ones under their own session — see `docs/API.md` §14 for why), and
-catalogue search/filtering-beyond-category-and-level/sorting/pagination
-(explicitly scoped to Day 5, not implemented early). Non-enrolled
-students and guests see lesson titles only, never lesson content or a
-real video.
+image uploads/expanded administration (explicitly scoped to Day 6, not
+implemented early). Non-enrolled students and guests see lesson titles
+only, never lesson content or a real video.
 
 ## Credits
 

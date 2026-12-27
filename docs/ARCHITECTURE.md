@@ -363,7 +363,47 @@ existing one was applied to a new resource:
 Full endpoint reference: `docs/API.md` §15-16. Database design and the
 composite-foreign-key reasoning: `docs/DATABASE.md`.
 
-## 14. Future scalability considerations
+## 14. Day 5: catalogue discovery architecture
+
+- **One query contract, one service, two parsers.**
+  `src/lib/course-filters.ts` defines `CourseDiscoveryQuery` and two
+  functions that produce it: `parseApiCourseDiscoveryQuery` (strict -
+  `GET /api/courses`) and `normalizeBrowserCourseDiscoveryQuery`
+  (lenient - the homepage). Both feed the identical
+  `searchPublishedCourses` service function
+  (`src/server/services/course-service.ts`), which is the only thing
+  that calls `courseRepository.searchPublished` - there is exactly one
+  implementation of "what a filtered catalogue URL means," reused by
+  both surfaces, matching §12's existing "the public API and the
+  instructor UI call the same service" pattern.
+- **Raw, parameterised SQL for exactly one thing: search.**
+  Everything else (category/level/status filters, sorting, pagination)
+  could use Prisma's query builder, but Prisma's `contains()` does not
+  escape SQLite `LIKE` wildcards (verified empirically, not assumed -
+  see `docs/API.md` "Search implementation"). Rather than splitting the
+  query into "builder-generated conditions plus one raw fragment
+  bolted on," the whole discovery query is one composed `Prisma.sql`
+  statement, so there is a single representation of "the current
+  filter," not two that could drift.
+- **Server Components call the service directly.** The homepage
+  (`src/features/courses/course-discovery.tsx`) never fetches its own
+  `/api/courses` route over HTTP - same principle as §12's "avoid
+  redundant endpoints," now also stated explicitly in the Day 5 brief.
+- **One client component owns every interactive control.**
+  `CatalogueControls` (search, category, level, sort, active-filter
+  chips, reset) is the only client-side state in the discovery flow;
+  pagination stays server-rendered `<Link>`s, since it needs no
+  debouncing or race-condition handling. Centralising the interactive
+  logic in one component is what makes the debounce-vs-navigation race
+  conditions (docs/API.md-adjacent reasoning, in the component's own
+  doc comment) tractable: there's one place that decides what "the
+  next URL" is, always computed from the live URL at the moment of
+  commit, never a value captured earlier in a stale closure.
+- **BUSINESS category**: see `docs/DATABASE.md` "Day 5: BUSINESS
+  category migration" for why this required a hand-authored migration
+  rather than an ordinary `prisma migrate dev`.
+
+## 15. Future scalability considerations
 
 - **SQLite → PostgreSQL**: swap `datasource { provider = "sqlite" }` for
   `"postgresql"`, replace the `@prisma/adapter-better-sqlite3` adapter

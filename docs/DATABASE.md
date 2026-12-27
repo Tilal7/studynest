@@ -123,7 +123,7 @@ reset auto-increment counters can during repeated seeding.
 | Index                      | Column(s)             | Reasoning                                                                                                                                                                                                                                                            |
 | -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `courses_instructorId_idx` | `Course.instructorId` | Supports "all courses by this instructor" without a full table scan. Not already covered by a unique index.                                                                                                                                                          |
-| `courses_category_idx`     | `Course.category`     | The homepage catalogue filters/groups by category (three categories across six courses today, but the index pays for itself as soon as the catalogue grows past a handful of rows).                                                                                  |
+| `courses_category_idx`     | `Course.category`     | The homepage catalogue filters/groups by category (four categories across 21 seeded courses as of Day 5 - see "Day 5: BUSINESS category migration" below - and the index pays for itself as the catalogue grows further).                                            |
 | `courses_level_idx`        | `Course.level`        | Supports level-based filtering for the same reason.                                                                                                                                                                                                                  |
 | `enrollments_courseId_idx` | `Enrollment.courseId` | The composite unique index on `(studentId, courseId)` has `studentId` as its leading column, so it cannot efficiently serve "all enrolments for this course" lookups (e.g. computing a course's enrolment count) — this index covers that access pattern explicitly. |
 | `sessions_userId_idx`      | `Session.userId`      | Supports "all sessions for this user" (a future "log out everywhere" feature) without a table scan.                                                                                                                                                                  |
@@ -522,3 +522,63 @@ script, and confirm progress remains at zero - the backfill is not
 restored. A second test confirms a genuinely new fixture enrolment
 (recreated with a fresh id) still receives its intended initial
 completions normally.
+
+## Day 5: BUSINESS category migration
+
+`Category` gained a fourth value, `BUSINESS`. Unlike adding an enum
+_value_ in Postgres, SQLite has no native enum type here at all -
+`courses.category` is a plain `TEXT` column, and the Day 1 migration
+hand-wrote a `CHECK ("category" IN ('DEVELOPMENT', 'DESIGN',
+'DATA_SCIENCE'))` constraint to enforce it at the database level (see
+"Known ORM / database limitations" above). Prisma has no representation
+for a hand-written `CHECK` constraint, so editing the `Category` enum
+in `schema.prisma` alone produces **zero schema drift** for `prisma
+migrate diff` to detect - nothing for it to generate a migration from.
+This is exactly the trap the Day 5 brief warned about.
+
+The migration (`20261227101008_add_business_category`) is therefore
+**hand-authored**, following the identical `RedefineTables` pattern
+Prisma itself already generated once for this same table, in
+`20261223132414_add_course_publication_state` (SQLite's only way to
+change a `CHECK` constraint is to rebuild the table): create a
+`new_courses` table with the expanded constraint, `INSERT INTO
+new_courses SELECT ... FROM courses` (copying every row's `id`
+verbatim), `DROP TABLE courses`, rename `new_courses` back to
+`courses`, recreate every index. `PRAGMA foreign_keys=OFF` for the
+duration of the rebuild means the transient `DROP TABLE` does not
+cascade-delete `Lesson`/`Enrollment`/`LessonCompletion` rows that
+reference `courses.id` - none of those tables are touched, and since
+every row's `id` is copied unchanged, their foreign keys still resolve
+correctly the instant the rebuild completes.
+
+Verified directly (`tests/integration/category-expansion.test.ts`,
+run against the actual applied migration files, not a model of them):
+
+- Every pre-existing category value (`DEVELOPMENT`, `DESIGN`,
+  `DATA_SCIENCE`) is still accepted, unchanged.
+- The new `BUSINESS` value is accepted.
+- An unsupported category value is still rejected.
+- The pre-existing `priceCents >= 0`, `level`, and `status` `CHECK`
+  constraints, and the `slug` unique index, all still work exactly as
+  before.
+- `PRAGMA foreign_key_check` reports zero violations after the
+  migration and after inserting fixture rows under every category.
+- The Day 4 `LessonCompletion` cross-course composite-FK guarantee
+  (a completion's lesson and enrolment must belong to the same course)
+  still holds through this schema change - a cross-course insert is
+  still rejected.
+
+Also verified: a fresh migration run (empty database) and an upgrade
+run against a full copy of the actual populated development database
+both apply cleanly, with every pre-existing row, id, and relationship
+intact (manually confirmed row counts before/after while developing
+this migration; the automated regression above is what's enforced on
+every CI run going forward).
+
+Every category-dependent consumer - `categoryMeta`/`categoryOptions`
+(`src/lib/category-meta.ts`), the category icon
+(`src/components/courses/category-icon.tsx`), the header/mobile nav
+links, the instructor create/edit course forms, and the admin
+category breakdown (already a dynamic `groupBy`, needing no code
+change) - was updated or confirmed to already handle a fourth value
+generically rather than enumerating three by hand.

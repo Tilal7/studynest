@@ -178,6 +178,35 @@ template:
   dashboard empty-state pattern exactly: a short explanation plus one
   clear action, never a dead end.
 
+## Catalogue discovery (Day 5)
+
+- **Fourth category colour.** `BUSINESS` reuses `--color-ink` (already
+  in the palette as the body-text colour) as a muted, near-charcoal
+  accent - a fourth tonal colour alongside forest/amber-dark/slate
+  without introducing a new hue to the system. Its icon is a simple
+  briefcase outline, drawn in the same two-colour-stroke style as the
+  other three category icons.
+- **Search, filters and sort sit in one toolbar row** above the result
+  grid - a single visual "controls" band, distinct from the results
+  below it, rather than scattered controls competing with the hero.
+- **Active-filter chips** reuse the existing pill shape (first seen in
+  the Day 1-4 category/level pills) with a small ×, so "what's
+  currently filtered" reads as a natural extension of a pattern that
+  already existed, not a new UI language.
+- **The result count and a small "Updating results…" pending indicator**
+  sit directly under the controls, in the same place, so the one
+  region a user is already looking at while adjusting a filter is also
+  where feedback appears - no indicator placed somewhere the user has
+  to go looking for it.
+- **Pagination** uses the same pill-button visual language as the
+  active-filter chips and the Day 3 lesson Move Up/Down controls -
+  plain, labelled buttons/links, not an icon-only control a reviewer
+  would have to guess at.
+- **No layout jump on filter/search/sort changes**: `router.push` is
+  called with `{ scroll: false }` for every discovery-state change
+  (search, filter, sort, pagination), so adjusting a filter never
+  yanks the viewport back to the hero.
+
 ## Layout and spacing
 
 - Content is constrained to a `max-w-6xl` container with `px-6`
