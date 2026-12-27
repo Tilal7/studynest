@@ -13,6 +13,18 @@ test.describe("Homepage", () => {
     await expect(
       page.getByRole("heading", { name: /make room for what you want to learn/i }),
     ).toBeVisible();
+    // The unfiltered default view sorts newest-first and this database
+    // is shared with every other Playwright spec running alongside this
+    // one (each free to publish its own dynamically-created course,
+    // dated "now" - newer than every Jan-2026-dated seed fixture) - so
+    // asserting a specific seed course or an exact count on the
+    // unfiltered page would be flaky. Searching for a term unique to
+    // one seed fixture keeps this deterministic regardless of what else
+    // is running concurrently.
+    // `.pressSequentially` (real per-character keyboard events), not
+    // `.fill` - a synthetic value-set doesn't reliably reach this
+    // controlled input's React state in WebKit (verified empirically).
+    await page.getByLabel("Search courses").pressSequentially("JavaScript Foundations");
     await expect(
       page.getByRole("heading", { name: "Modern JavaScript Foundations" }),
     ).toBeVisible();
@@ -22,6 +34,12 @@ test.describe("Homepage", () => {
   });
 
   test("filters the catalogue by category via a real navigation", async ({ page }) => {
+    // Exercises the desktop header's category links specifically
+    // (`hidden sm:flex` - intentionally absent from the accessibility
+    // tree below the `sm` breakpoint, in favour of the mobile nav panel
+    // tested separately below) - needs a desktop-sized viewport
+    // regardless of which Playwright project runs this file.
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     await page.getByRole("link", { name: "Design", exact: true }).first().click();
 
@@ -76,7 +94,7 @@ test.describe("Homepage", () => {
 
   test("respects prefers-reduced-motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/");
+    await page.goto("/?search=JavaScript+Foundations");
     await expect(
       page.getByRole("heading", { name: "Modern JavaScript Foundations" }),
     ).toBeVisible();
