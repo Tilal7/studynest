@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   SORT_VALUES,
@@ -43,11 +43,21 @@ const sortLabel: Record<CourseSort, string> = {
  *     commits synchronously itself - there is never a "race" between
  *     an immediate action and a delayed one, because the immediate
  *     action always wins by construction.
- *   - A `useEffect` watching the URL's own `search` param resyncs the
- *     visible input and cancels any pending timer the instant the URL
- *     changes from anywhere else (Back/Forward, Reset, a pasted link) -
- *     a pending keystroke-driven commit can never clobber that
- *     navigation afterwards.
+ *   - A `useEffect` watching the URL's FULL query string (not just the
+ *     `search` param) resyncs the visible input and cancels any pending
+ *     timer the instant the URL changes from anywhere else - Back/
+ *     Forward, Reset, a pasted link, or a plain pagination `<Link>`
+ *     click. Watching `search` alone left a gap: a pagination click or a
+ *     Back/Forward navigation whose target happened to carry the same
+ *     committed search text didn't change `effective.search`, so the
+ *     effect never ran, and a still-pending debounce timer survived the
+ *     navigation. When that stale timer later fired, `navigate()` always
+ *     resets `page` to 1 (a genuine new search commit should reset
+ *     pagination) - silently overwriting whatever page the user had
+ *     just navigated to. Watching the full query string means ANY
+ *     external navigation is treated as the new source of truth and
+ *     discards a stale pending commit, regardless of whether `search`
+ *     itself happened to change.
  */
 export function CatalogueControls() {
   const router = useRouter();
@@ -55,21 +65,50 @@ export function CatalogueControls() {
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  const effective = normalizeBrowserCourseDiscoveryQuery(searchParams);
+  // Memoised so its identity only changes when `searchParams` actually
+  // does - the resync effect below depends on the whole object (not
+  // just `.search`), and an unmemoised object would change identity
+  // every render regardless of the URL, re-running that effect pointlessly.
+  const effective = useMemo(
+    () => normalizeBrowserCourseDiscoveryQuery(searchParams),
+    [searchParams],
+  );
   const [draft, setDraft] = useState(effective.search ?? "");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCommittedRef = useRef(effective.search ?? "");
+  const lastSyncedParamsRef = useRef(searchParams.toString());
+  // The base `navigate()` merges a patch onto - updated synchronously the
+  // instant `navigate()` is called, not read fresh from
+  // `window.location.search` each time. `router.push()` does not
+  // guarantee `window.location.search` reflects the new URL before the
+  // call returns (it's dispatched inside a transition), so two
+  // `navigate()` calls fired back-to-back - e.g. selecting a category
+  // immediately followed by selecting a level - could otherwise have the
+  // second call read the URL from BEFORE the first call's push had
+  // landed, silently dropping the first change. Tracking "the state we
+  // last told the router to navigate to" in a ref sidesteps that gap
+  // entirely; the resync effect below keeps it honest against any
+  // externally-driven change (Back/Forward, a pagination link, a pasted
+  // URL) the instant one is observed.
+  const pendingQueryRef = useRef<CourseDiscoveryQuery>(effective);
 
   useEffect(() => {
-    const urlSearch = effective.search ?? "";
-    if (urlSearch !== lastCommittedRef.current) {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+    const currentParams = searchParams.toString();
+    if (currentParams !== lastSyncedParamsRef.current) {
+      lastSyncedParamsRef.current = currentParams;
+      pendingQueryRef.current = effective;
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      const urlSearch = effective.search ?? "";
       setDraft(urlSearch);
       lastCommittedRef.current = urlSearch;
     }
-    // Only the URL's own search value should resync the draft/timer -
-    // not every render of this effective query object.
-  }, [effective.search]);
+    // Gate on the full query string, not just `effective.search` - see
+    // the component doc comment above for why that narrower condition
+    // missed pagination/Back-Forward navigations with unchanged search.
+  }, [searchParams, effective]);
 
   useEffect(() => {
     return () => {
@@ -78,8 +117,7 @@ export function CatalogueControls() {
   }, []);
 
   function navigate(patch: Partial<CourseDiscoveryQuery>) {
-    const liveParams = new URLSearchParams(window.location.search);
-    const current = normalizeBrowserCourseDiscoveryQuery(liveParams);
+    const current = pendingQueryRef.current;
     const next: CourseDiscoveryQuery = {
       ...current,
       ...patch,
@@ -89,6 +127,7 @@ export function CatalogueControls() {
       // bypassing this component entirely).
       page: patch.page ?? 1,
     };
+    pendingQueryRef.current = next;
     const qs = buildCourseDiscoverySearchParams(next).toString();
     startTransition(() => {
       router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
