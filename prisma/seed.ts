@@ -54,6 +54,18 @@ type CourseSeed = {
   lessons: { title: string; content: string; videoUrl?: string }[];
 };
 
+// Day 5: every course fixture gets a deterministic `createdAt`, assigned
+// below from each entry's position in the `courses` array (earliest
+// entry = earliest date), purely so "newest first" sorting is
+// reproducible and testable on a fresh install. This ONLY ever takes
+// effect at the moment a course is first created (see the
+// create-if-missing gate in `main()`) - an already-existing course's
+// real historical `createdAt` is never touched or overwritten by a
+// reseed, so this is safe to add retroactively without "rewriting
+// existing course timestamps" as the brief requires.
+const SEED_COURSE_EPOCH = new Date("2026-01-01T00:00:00.000Z");
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 type StudentSeed = {
   name: string;
   email: string;
@@ -297,6 +309,489 @@ const courses: CourseSeed[] = [
       },
     ],
   },
+  // --- Day 5: catalogue expansion (15 new courses, 6 above preserved
+  // unchanged) - see docs/DATABASE.md "Day 5 catalogue expansion" for
+  // the deliberate price-tie, free-course and search-keyword design.
+  {
+    title: "TypeScript for Modern Applications",
+    slug: "typescript-for-modern-applications",
+    description:
+      "Adding real type safety to a JavaScript codebase without fighting the compiler: interfaces, generics, union types, and the gradual-adoption strategies that work on an existing project.",
+    category: Category.DEVELOPMENT,
+    level: Level.INTERMEDIATE,
+    priceCents: 5900,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "Why Types, and What They Actually Catch",
+        content:
+          "The category of bugs static types catch before runtime, and the category they deliberately don't - setting realistic expectations before writing a single interface.",
+      },
+      {
+        title: "Interfaces, Unions and Narrowing",
+        content:
+          "Describing shapes of data with interfaces and union types, and narrowing a union down to a specific case with type guards.",
+      },
+      {
+        title: "Generics Without the Mystery",
+        content:
+          "Writing a generic function or type by starting from a concrete, duplicated version and extracting what varies - not by memorising angle-bracket syntax.",
+      },
+      {
+        title: "Adopting TypeScript in an Existing Project",
+        content:
+          "Enabling strict mode incrementally, using `any` as a deliberate escape hatch rather than a default, and converting files gradually without a disruptive rewrite.",
+      },
+    ],
+  },
+  {
+    title: "Next.js Application Development",
+    slug: "nextjs-application-development",
+    description:
+      "Building a full application with Next.js's App Router: file-based routing, Server and Client Components, data fetching patterns, and the deployment model behind them.",
+    category: Category.DEVELOPMENT,
+    level: Level.INTERMEDIATE,
+    priceCents: 6900,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "File-Based Routing and Layouts",
+        content:
+          "How folders and special files (page, layout, loading) compose into routes, and when a nested layout is the right tool versus a shared component.",
+      },
+      {
+        title: "Server Components vs Client Components",
+        content:
+          "What actually runs where, why the split exists, and the practical rule of thumb for deciding which one a given piece of UI needs.",
+      },
+      {
+        title: "Data Fetching and Caching Patterns",
+        content:
+          "Fetching data directly in a Server Component, revalidation strategies, and the tradeoffs versus a traditional client-side data-fetching library.",
+      },
+      {
+        title: "Deploying a Next.js Application",
+        content:
+          "What a production build actually produces, environment configuration across environments, and the checklist before a first real deployment.",
+      },
+    ],
+  },
+  {
+    title: "Advanced React Patterns",
+    slug: "advanced-react-patterns",
+    description:
+      "Composition patterns for React components that stay maintainable as an application grows: render props, compound components, custom hooks, and when context is - and isn't - the right tool.",
+    category: Category.DEVELOPMENT,
+    level: Level.ADVANCED,
+    priceCents: 7400,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "Compound Components",
+        content:
+          "Building a set of components that share implicit state through context, giving the consumer flexible composition without prop-drilling every option through.",
+      },
+      {
+        title: "Custom Hooks for Shared Logic",
+        content:
+          "Extracting duplicated stateful logic into a custom hook, and the naming/return-shape conventions that make one pleasant to actually reuse.",
+      },
+      {
+        title: "Context Without the Performance Trap",
+        content:
+          "Why a single large context causes unnecessary re-renders, and splitting state into smaller, purpose-specific providers instead.",
+      },
+      {
+        title: "Choosing Between Patterns",
+        content:
+          "A practical decision process for picking the simplest pattern that solves the actual problem, rather than reaching for the most sophisticated one available.",
+      },
+    ],
+  },
+  {
+    title: "REST API Engineering",
+    slug: "rest-api-engineering",
+    description:
+      "Designing and building HTTP APIs that are predictable to work against: resource modelling, status codes, pagination, versioning, and testing endpoints with Postman and automated requests.",
+    category: Category.DEVELOPMENT,
+    level: Level.BEGINNER,
+    priceCents: 4900,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Modelling Resources and Routes",
+        content:
+          "Turning a feature into a set of resources and nested routes, and the naming conventions that keep an API predictable to a new consumer.",
+      },
+      {
+        title: "Status Codes and Error Shapes",
+        content:
+          "Choosing the right status code for a given outcome, and designing one consistent error response shape instead of a different one per endpoint.",
+      },
+      {
+        title: "Pagination and Filtering Conventions",
+        content:
+          "Offset and cursor-based pagination compared, and query-parameter conventions for filtering a collection endpoint predictably.",
+      },
+      {
+        title: "Testing Endpoints with Postman",
+        content:
+          "Building a request collection in Postman, scripting basic assertions, and the difference between exploratory testing and an automated test suite.",
+      },
+    ],
+  },
+  {
+    title: "Design Systems Fundamentals",
+    slug: "design-systems-fundamentals",
+    description:
+      "Building a design system that a team actually adopts: tokens, component libraries, and documentation practices, with hands-on component construction in Figma before anything is handed to engineering.",
+    category: Category.DESIGN,
+    level: Level.INTERMEDIATE,
+    priceCents: 5400,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Design Tokens as a Single Source of Truth",
+        content:
+          "Defining colour, spacing and type tokens once and referencing them everywhere, so a brand update is a token change, not a hundred manual edits.",
+      },
+      {
+        title: "Building Reusable Components in Figma",
+        content:
+          "Constructing a component with variants and auto-layout in Figma so it behaves predictably when reused across many screens.",
+      },
+      {
+        title: "Documentation That Gets Read",
+        content:
+          "Writing usage guidance a busy engineer will actually open - when to use a component, when not to, and the states it must support.",
+      },
+      {
+        title: "Getting a Design System Adopted",
+        content:
+          "The rollout and governance practices that determine whether a design system is actually used, versus quietly abandoned after launch.",
+      },
+    ],
+  },
+  {
+    title: "User Experience Research",
+    slug: "user-experience-research",
+    description:
+      "Practical, low-cost research methods for understanding what users actually need: interview techniques, usability testing, and turning qualitative findings into decisions a team can act on.",
+    category: Category.DESIGN,
+    level: Level.BEGINNER,
+    priceCents: 0,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "Choosing the Right Research Method",
+        content:
+          "Matching a research question to a method - generative interviews, usability testing, or a survey - instead of defaulting to whichever is fastest to run.",
+      },
+      {
+        title: "Running an Effective User Interview",
+        content:
+          "Asking open questions that surface what someone actually does, rather than leading ones that just confirm what you already believed.",
+      },
+      {
+        title: "Synthesising Findings into Themes",
+        content:
+          "Turning a stack of interview notes into a small number of clear, defensible themes a design team can actually act on.",
+      },
+      {
+        title: "Presenting Research to Stakeholders",
+        content:
+          "Framing findings around decisions that need to be made, so research changes what the team builds rather than sitting in a report nobody opens.",
+      },
+    ],
+  },
+  {
+    title: "Responsive Web Design for Designers",
+    slug: "responsive-web-design-for-designers",
+    description:
+      "A designer's grounding in how responsive layouts actually behave in a browser, so handoff files account for real breakpoints, content reflow, and touch targets instead of a single fixed frame.",
+    category: Category.DESIGN,
+    level: Level.BEGINNER,
+    priceCents: 3900,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "How Browsers Actually Reflow Content",
+        content:
+          "A designer-facing mental model for how text wraps, images scale, and layout containers resize - the behaviour a single static frame can't show.",
+      },
+      {
+        title: "Designing for Real Breakpoints",
+        content:
+          "Choosing breakpoints based on where a layout actually breaks, and designing the in-between states, not just the three named sizes.",
+      },
+      {
+        title: "Touch Targets and Mobile Ergonomics",
+        content:
+          "Minimum tappable sizes, thumb-reachable zones, and the small spacing decisions that make a mobile layout comfortable rather than merely functional.",
+      },
+      {
+        title: "Handoff That Survives Implementation",
+        content:
+          "Annotating a design file so an engineer knows what should scale, wrap, or hide at each size - without needing to guess.",
+      },
+    ],
+  },
+  {
+    title: "Applied Data Visualisation with Python",
+    slug: "applied-data-visualisation-with-python",
+    description:
+      "Hands-on charting with Python's visualisation libraries, picking up where a first pandas course leaves off: multi-panel figures, annotation, and preparing a chart for publication rather than just exploration.",
+    category: Category.DATA_SCIENCE,
+    level: Level.INTERMEDIATE,
+    priceCents: 5900,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "From Exploratory to Publication-Ready Charts",
+        content:
+          "The extra labelling, sizing and annotation work that separates a quick exploratory plot from one ready to share outside your own notebook.",
+      },
+      {
+        title: "Multi-Panel Figures",
+        content:
+          "Laying out several related charts as one coherent figure, and keeping shared axes and legends consistent across panels.",
+      },
+      {
+        title: "Annotating Charts for Clarity",
+        content:
+          "Adding callouts, reference lines and direct labelling so a reader doesn't need a legend to understand the single most important point.",
+      },
+      {
+        title: "Exporting for Different Mediums",
+        content:
+          "Resolution, colour and sizing considerations when the same chart needs to work on a slide, in a printed report, and on the web.",
+      },
+    ],
+  },
+  {
+    title: "Machine Learning with Python",
+    slug: "machine-learning-with-python",
+    description:
+      "A first practical pass at supervised machine learning using Python's standard tooling: training a model, evaluating it honestly, and recognising the most common ways a model quietly fails.",
+    category: Category.DATA_SCIENCE,
+    level: Level.ADVANCED,
+    priceCents: 8900,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Framing a Problem as Supervised Learning",
+        content:
+          "Recognising when a question is actually a classification or regression problem, and what labelled data it would require.",
+      },
+      {
+        title: "Training and Evaluating a First Model",
+        content:
+          "Splitting data honestly, training a baseline model, and reading evaluation metrics for what they actually mean rather than chasing one number.",
+      },
+      {
+        title: "Overfitting and How to Spot It",
+        content:
+          "The gap between training and validation performance as the primary signal of overfitting, and practical ways to reduce it.",
+      },
+      {
+        title: "Common Ways Models Fail Quietly",
+        content:
+          "Data leakage, biased training data, and distribution shift - failure modes that don't throw an error but quietly produce an untrustworthy model.",
+      },
+    ],
+  },
+  {
+    title: "SQL for Data Analytics",
+    slug: "sql-for-data-analytics",
+    description:
+      "Writing the SQL queries that power most real analytics work: joins across multiple tables, window functions, and the query-structuring habits that keep a long query readable.",
+    category: Category.DATA_SCIENCE,
+    level: Level.BEGINNER,
+    priceCents: 0,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "SELECT, WHERE and Aggregation Basics",
+        content:
+          "Filtering and aggregating a single table confidently before moving on to queries that span several.",
+      },
+      {
+        title: "Joins Across Multiple Tables",
+        content:
+          "Inner, left and the occasional full join - and a mental model for which rows survive each one, not just the syntax.",
+      },
+      {
+        title: "Window Functions for Running Totals and Rankings",
+        content:
+          "Computing a running total or a rank within a group without collapsing the result down to one row per group.",
+      },
+      {
+        title: "Writing Queries a Teammate Can Read",
+        content:
+          "Formatting, common table expressions, and naming conventions that keep a 40-line query reviewable six months later.",
+      },
+    ],
+  },
+  {
+    title: "Business Strategy Fundamentals",
+    slug: "business-strategy-fundamentals",
+    description:
+      "Core frameworks for thinking clearly about competitive position and growth: market analysis, differentiation, and the common strategic mistakes that look reasonable in isolation.",
+    category: Category.BUSINESS,
+    level: Level.BEGINNER,
+    priceCents: 4400,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Analysing a Competitive Market",
+        content:
+          "A structured way to map competitors, substitutes and the actual basis of competition in a market, rather than listing rivals informally.",
+      },
+      {
+        title: "Differentiation That Actually Matters to Customers",
+        content:
+          "Distinguishing a genuine point of differentiation from an internal talking point that customers never factor into their decision.",
+      },
+      {
+        title: "Growth Strategy Tradeoffs",
+        content:
+          "The real tradeoffs between pursuing new customers, new markets, and deeper penetration of an existing one.",
+      },
+      {
+        title: "Strategic Mistakes That Look Reasonable",
+        content:
+          "Common failure patterns - chasing every competitor's feature, expanding too early - that each seem sensible individually but compound into drift.",
+      },
+    ],
+  },
+  {
+    title: "Agile Project Management",
+    slug: "agile-project-management",
+    description:
+      "Running a software or product team's day-to-day work with Scrum and Kanban: sprint planning, backlog management, and recognising when a ceremony has stopped earning its time slot.",
+    category: Category.BUSINESS,
+    level: Level.INTERMEDIATE,
+    priceCents: 5400,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "Scrum Roles and Ceremonies",
+        content:
+          "What each Scrum role is actually responsible for, and the purpose behind each ceremony - not just the meeting-calendar mechanics.",
+      },
+      {
+        title: "Kanban as an Alternative Flow Model",
+        content:
+          "Work-in-progress limits and continuous flow as a different way to manage a team's work, and when it fits better than fixed-length sprints.",
+      },
+      {
+        title: "Backlog Management and Prioritisation",
+        content:
+          "Keeping a backlog groomed and prioritised so sprint planning is a quick confirmation, not a two-hour negotiation.",
+      },
+      {
+        title: "Recognising a Ceremony That Isn't Working",
+        content:
+          "Signs that a standup, retro or planning meeting has become ritual rather than useful, and how to change or retire it.",
+      },
+    ],
+  },
+  {
+    title: "Digital Marketing Analytics",
+    slug: "digital-marketing-analytics",
+    description:
+      "Measuring what digital marketing spend actually produces: attribution models, campaign dashboards, and separating a genuinely effective channel from one that merely looks active.",
+    category: Category.BUSINESS,
+    level: Level.INTERMEDIATE,
+    priceCents: 6400,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Attribution Models Compared",
+        content:
+          "Last-click, first-click and multi-touch attribution, and why the model you choose can completely change which channel looks best.",
+      },
+      {
+        title: "Building a Campaign Dashboard",
+        content:
+          "Choosing the handful of metrics that actually drive decisions, instead of a dashboard with every number the platform happens to export.",
+      },
+      {
+        title: "Separating Activity from Effectiveness",
+        content:
+          "Why impressions and clicks can rise while actual business outcomes stay flat, and the metrics that catch that gap.",
+      },
+      {
+        title: "Reporting Results to Non-Marketers",
+        content:
+          "Translating campaign performance into the terms a budget-holder actually cares about, without marketing jargon doing the explaining for you.",
+      },
+    ],
+  },
+  {
+    title: "Statistical Thinking for Decision Makers",
+    slug: "statistical-thinking-for-decision-makers",
+    description:
+      "Reasoning carefully about data without a heavy statistics background: understanding uncertainty, spotting misleading averages, and asking the right question before trusting a number.",
+    category: Category.BUSINESS,
+    level: Level.ADVANCED,
+    priceCents: 7900,
+    instructorEmail: "hannah.whitfield@example.com",
+    lessons: [
+      {
+        title: "Averages That Hide the Real Story",
+        content:
+          "How a single average can conceal a bimodal distribution or a few extreme outliers, and the questions that uncover what it's hiding.",
+      },
+      {
+        title: "Correlation, Causation and Confounders",
+        content:
+          "Why a correlated pair of metrics often shares a hidden third cause, and a practical checklist before acting on a correlation.",
+      },
+      {
+        title: "Understanding Uncertainty in a Forecast",
+        content:
+          "Reading a confidence interval or forecast range as genuine uncertainty, not as a hedge the analyst is making to avoid commitment.",
+      },
+      {
+        title: "Asking the Right Question Before Trusting a Number",
+        content:
+          "A short checklist - sample size, selection bias, measurement method - to run before a number drives a real decision.",
+      },
+    ],
+  },
+  {
+    title: "Customer-Centric Branding",
+    slug: "customer-centric-branding",
+    description:
+      "Building a brand identity from actual customer perception rather than internal preference: positioning, voice, and testing whether a brand update genuinely lands with the audience it targets.",
+    category: Category.BUSINESS,
+    level: Level.BEGINNER,
+    priceCents: 0,
+    instructorEmail: "marcus.ferreira@example.com",
+    lessons: [
+      {
+        title: "Positioning Around a Real Customer Need",
+        content:
+          "Starting brand positioning from what a specific customer actually needs and believes, rather than from what the founding team finds compelling.",
+      },
+      {
+        title: "Finding a Distinct Brand Voice",
+        content:
+          "Developing a voice that's recognisable across channels, and the common trap of a voice so generic it could belong to any competitor.",
+      },
+      {
+        title: "Visual Identity Consistency",
+        content:
+          "Keeping a brand's visual identity consistent across touchpoints without a rigid style guide that nobody actually follows.",
+      },
+      {
+        title: "Testing Whether a Brand Update Lands",
+        content:
+          "Lightweight ways to check whether a repositioning or redesign actually changes customer perception, rather than assuming it must have worked.",
+      },
+    ],
+  },
 ];
 
 const enrollments: EnrollmentSeed[] = [
@@ -520,11 +1015,14 @@ async function main() {
   }
 
   const courseIds = new Map<string, string>();
-  for (const course of courses) {
+  for (const [courseIndex, course] of courses.entries()) {
     const instructorId = instructorRecords.get(normalizeEmail(course.instructorEmail));
     if (!instructorId) {
       throw new Error(`Unknown instructor email in seed data: ${course.instructorEmail}`);
     }
+    const deterministicCreatedAt = new Date(
+      SEED_COURSE_EPOCH.getTime() + courseIndex * ONE_DAY_MS,
+    );
 
     // Create-if-missing only, never update: once a Day 3 instructor can
     // edit a course's fields, lessons, or publication state through the
@@ -551,7 +1049,8 @@ async function main() {
           priceCents: course.priceCents,
           instructorId,
           status: "PUBLISHED",
-          publishedAt: new Date(),
+          publishedAt: deterministicCreatedAt,
+          createdAt: deterministicCreatedAt,
         },
       }));
     courseIds.set(course.slug, record.id);
