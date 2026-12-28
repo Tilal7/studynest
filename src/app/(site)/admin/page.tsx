@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/server/auth/current-user";
 import { getPlatformSummary } from "@/server/services/admin-service";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { AdminNav } from "@/components/admin/admin-nav";
 import { categoryMeta } from "@/lib/category-meta";
 
 export const metadata: Metadata = { title: "Admin — StudyNest" };
@@ -18,21 +18,16 @@ export default async function AdminDashboardPage() {
     { label: "Instructors", value: summary.totalInstructors },
     { label: "Administrators", value: summary.totalAdmins },
     { label: "Courses", value: summary.totalCourses },
+    { label: "Published", value: summary.publishedCourses },
+    { label: "Drafts", value: summary.draftCourses },
     { label: "Lessons", value: summary.totalLessons },
     { label: "Enrolments", value: summary.totalEnrollments },
   ];
 
   return (
     <DashboardShell user={user} title="Platform overview">
-      <div className="mb-6">
-        <Link
-          href="/admin/courses"
-          className="inline-flex items-center justify-center rounded-lg border border-border px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-forest/50"
-        >
-          Manage courses
-        </Link>
-      </div>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <AdminNav current="overview" />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {stats.map((stat) => (
           <div
             key={stat.label}
