@@ -3,6 +3,7 @@ import type { CourseSummary } from "@/types/course";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
 import { formatPriceCents } from "@/lib/money";
 import { CategoryIcon } from "./category-icon";
+import { CourseCoverImage } from "./course-cover-image";
 
 export function CourseCard({ course }: { course: CourseSummary }) {
   const meta = categoryMeta[course.category];
@@ -10,8 +11,13 @@ export function CourseCard({ course }: { course: CourseSummary }) {
   return (
     <Link
       href={`/courses/${course.slug}`}
-      className="flex h-full flex-col rounded-xl border border-border bg-canvas-raised shadow-sm transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+      className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-canvas-raised shadow-sm transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
     >
+      <CourseCoverImage
+        slug={course.slug}
+        cover={course.cover}
+        category={course.category}
+      />
       <div className="flex items-center gap-3 border-b border-border px-5 py-4">
         <span
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"

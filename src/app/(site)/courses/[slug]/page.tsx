@@ -15,6 +15,7 @@ import { getCompletedLessonIds } from "@/server/services/completion-service";
 import { ServiceError } from "@/lib/api/service-error";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
 import { CategoryIcon } from "@/components/courses/category-icon";
+import { CourseCoverImage } from "@/components/courses/course-cover-image";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { ProgressBar } from "@/components/dashboard/progress-bar";
 import { formatPriceCents } from "@/lib/money";
@@ -95,6 +96,14 @@ export default async function CourseDetailPage({ params, searchParams }: RoutePa
           </Link>
         </div>
       )}
+
+      <div className="mb-6 overflow-hidden rounded-xl border border-border">
+        <CourseCoverImage
+          slug={course.slug}
+          cover={course.cover}
+          category={course.category}
+        />
+      </div>
 
       <div className="mb-6 flex items-center gap-3">
         <span

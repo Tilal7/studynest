@@ -9,6 +9,7 @@ import {
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
 import { CategoryIcon } from "@/components/courses/category-icon";
+import { CourseCoverImage } from "@/components/courses/course-cover-image";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { formatPriceCents } from "@/lib/money";
 
@@ -92,39 +93,47 @@ function InstructorCourseCard({ course }: { course: InstructorCourseSummary }) {
   const meta = categoryMeta[course.category];
 
   return (
-    <article className="flex flex-col gap-4 rounded-xl border border-border bg-canvas-raised p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span style={{ color: meta.accent }}>
-            <CategoryIcon category={course.category} className="h-4 w-4" />
-          </span>
-          <span className="text-sm font-semibold" style={{ color: meta.accent }}>
-            {meta.label}
-          </span>
-          <span className="text-xs text-ink-muted">· {levelLabel[course.level]}</span>
+    <article className="flex flex-col gap-4 overflow-hidden rounded-xl border border-border bg-canvas-raised shadow-sm">
+      <CourseCoverImage
+        slug={course.slug}
+        cover={course.cover}
+        category={course.category}
+      />
+      <div className="flex flex-col gap-4 px-5 pb-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span style={{ color: meta.accent }}>
+              <CategoryIcon category={course.category} className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold" style={{ color: meta.accent }}>
+              {meta.label}
+            </span>
+            <span className="text-xs text-ink-muted">· {levelLabel[course.level]}</span>
+          </div>
+          <CourseStatusBadge status={course.status} />
         </div>
-        <CourseStatusBadge status={course.status} />
+        <h3 className="font-heading text-lg font-bold leading-snug text-ink">
+          {course.title}
+        </h3>
+        <div className="flex items-center justify-between border-t border-border pt-4 text-sm">
+          <span className="text-ink-muted">
+            {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}
+          </span>
+          <span className="text-ink-muted">
+            {course.enrollmentCount}{" "}
+            {course.enrollmentCount === 1 ? "student" : "students"}
+          </span>
+        </div>
+        <div className="font-heading text-base font-bold text-forest">
+          {formatPriceCents(course.priceCents)}
+        </div>
+        <Link
+          href={`/dashboard/courses/${course.slug}/edit`}
+          className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink transition-colors hover:border-forest/50"
+        >
+          Manage course
+        </Link>
       </div>
-      <h3 className="font-heading text-lg font-bold leading-snug text-ink">
-        {course.title}
-      </h3>
-      <div className="flex items-center justify-between border-t border-border pt-4 text-sm">
-        <span className="text-ink-muted">
-          {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}
-        </span>
-        <span className="text-ink-muted">
-          {course.enrollmentCount} {course.enrollmentCount === 1 ? "student" : "students"}
-        </span>
-      </div>
-      <div className="font-heading text-base font-bold text-forest">
-        {formatPriceCents(course.priceCents)}
-      </div>
-      <Link
-        href={`/dashboard/courses/${course.slug}/edit`}
-        className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink transition-colors hover:border-forest/50"
-      >
-        Manage course
-      </Link>
     </article>
   );
 }

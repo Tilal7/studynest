@@ -6,6 +6,7 @@ import { getLessonsForActor, type LessonDTO } from "@/server/services/lesson-ser
 import { ServiceError } from "@/lib/api/service-error";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
+import { CourseCoverUpload } from "@/components/courses/course-cover-upload";
 import { SubmitButton } from "@/components/auth/submit-button";
 import { ConfirmSubmitButton } from "@/components/courses/confirm-submit-button";
 import { setPublicationAction, deleteCourseAction } from "../../actions";
@@ -64,6 +65,14 @@ export default async function EditCoursePage({
               Course details
             </h2>
             <EditCourseForm course={course} />
+          </section>
+
+          <section className="rounded-xl border border-border bg-canvas-raised p-6 sm:p-8">
+            <CourseCoverUpload
+              slug={course.slug}
+              initialCover={course.cover}
+              category={course.category}
+            />
           </section>
 
           <section>

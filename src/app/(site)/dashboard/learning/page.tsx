@@ -12,6 +12,7 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { ProgressBar } from "@/components/dashboard/progress-bar";
 import { categoryMeta, levelLabel } from "@/lib/category-meta";
 import { CategoryIcon } from "@/components/courses/category-icon";
+import { CourseCoverImage } from "@/components/courses/course-cover-image";
 
 export const metadata: Metadata = { title: "My Learning — StudyNest" };
 // This page reads the session cookie via requireRole(), which already
@@ -126,53 +127,60 @@ function EnrollmentCard({ enrollment }: { enrollment: EnrollmentWithNext }) {
   const isComplete = hasLessons && enrollment.progress >= 100;
 
   return (
-    <article className="flex flex-col gap-4 rounded-xl border border-border bg-canvas-raised p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span style={{ color: meta.accent }}>
-            <CategoryIcon category={enrollment.course.category} className="h-4 w-4" />
-          </span>
-          <span className="text-sm font-semibold" style={{ color: meta.accent }}>
-            {meta.label}
+    <article className="flex flex-col gap-4 overflow-hidden rounded-xl border border-border bg-canvas-raised shadow-sm">
+      <CourseCoverImage
+        slug={enrollment.course.slug}
+        cover={enrollment.course.cover}
+        category={enrollment.course.category}
+      />
+      <div className="flex flex-col gap-4 px-5 pb-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span style={{ color: meta.accent }}>
+              <CategoryIcon category={enrollment.course.category} className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold" style={{ color: meta.accent }}>
+              {meta.label}
+            </span>
+          </div>
+          {isComplete && (
+            <span className="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-semibold text-forest">
+              Completed
+            </span>
+          )}
+        </div>
+        <div>
+          <h3 className="font-heading text-lg font-bold leading-snug text-ink">
+            {enrollment.course.title}
+          </h3>
+          <p className="mt-1 text-sm text-ink-muted">
+            {enrollment.course.instructorName} · {levelLabel[enrollment.course.level]}
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <ProgressBar value={enrollment.progress} />
+          <span className="text-sm font-medium text-ink">
+            {enrollment.progress}% complete · {enrollment.completedLessonCount}/
+            {enrollment.course.lessonCount} lessons
           </span>
         </div>
-        {isComplete && (
-          <span className="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-semibold text-forest">
-            Completed
-          </span>
+        {hasLessons && enrollment.nextLessonId ? (
+          <Link
+            href={`/learn/${enrollment.course.slug}/${enrollment.nextLessonId}`}
+            className="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-canvas-raised transition-colors hover:bg-forest-dark"
+          >
+            {isComplete
+              ? "Review course"
+              : enrollment.completedLessonCount > 0
+                ? "Continue learning"
+                : "Start learning"}
+          </Link>
+        ) : (
+          <p className="text-sm text-ink-muted">
+            This course doesn&apos;t have any lessons yet.
+          </p>
         )}
       </div>
-      <div>
-        <h3 className="font-heading text-lg font-bold leading-snug text-ink">
-          {enrollment.course.title}
-        </h3>
-        <p className="mt-1 text-sm text-ink-muted">
-          {enrollment.course.instructorName} · {levelLabel[enrollment.course.level]}
-        </p>
-      </div>
-      <div className="flex flex-col gap-2">
-        <ProgressBar value={enrollment.progress} />
-        <span className="text-sm font-medium text-ink">
-          {enrollment.progress}% complete · {enrollment.completedLessonCount}/
-          {enrollment.course.lessonCount} lessons
-        </span>
-      </div>
-      {hasLessons && enrollment.nextLessonId ? (
-        <Link
-          href={`/learn/${enrollment.course.slug}/${enrollment.nextLessonId}`}
-          className="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-canvas-raised transition-colors hover:bg-forest-dark"
-        >
-          {isComplete
-            ? "Review course"
-            : enrollment.completedLessonCount > 0
-              ? "Continue learning"
-              : "Start learning"}
-        </Link>
-      ) : (
-        <p className="text-sm text-ink-muted">
-          This course doesn&apos;t have any lessons yet.
-        </p>
-      )}
     </article>
   );
 }
