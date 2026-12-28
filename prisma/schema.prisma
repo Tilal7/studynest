@@ -49,9 +49,10 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  coursesTaught Course[]     @relation("InstructorCourses")
-  enrollments   Enrollment[] @relation("StudentEnrollments")
-  sessions      Session[]    @relation("UserSessions")
+  coursesTaught        Course[]     @relation("InstructorCourses")
+  enrollments          Enrollment[] @relation("StudentEnrollments")
+  sessions             Session[]    @relation("UserSessions")
+  courseStatusChanges  Course[]     @relation("CourseStatusChangedBy")
 
   @@map("users")
 }
@@ -101,6 +102,29 @@ model Course {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  // Day 6 cover-image metadata. `coverKey` is a server-generated storage
+  // identifier (see src/server/media/cover-storage.ts) - never a
+  // user-provided filename or path - and doubles as its own cache-busting
+  // version: a replacement always gets a brand-new key, so an old
+  // retrieval reference can never resolve to the new bytes. Null means
+  // "no cover - render the branded placeholder," not an error state.
+  // Width/height are the final re-encoded dimensions, used to reserve
+  // layout space and avoid shift. See docs/UPLOADS.md.
+  coverKey    String?  @unique
+  coverWidth  Int?
+  coverHeight Int?
+
+  // Day 6 status-change attribution - a last-change marker, not a full
+  // audit trail (see docs/DATABASE.md "Status-change attribution"). Set
+  // whenever publication status actually changes, by both the instructor
+  // and administrator paths through the same service code. `onDelete:
+  // SetNull` deliberately avoids making a historical audit field capable
+  // of cascading a user deletion - this project does not implement
+  // general user deletion, but the relation is defined defensively.
+  statusChangedAt   DateTime?
+  statusChangedById String?
+  statusChangedBy   User?    @relation("CourseStatusChangedBy", fields: [statusChangedById], references: [id], onDelete: SetNull)
+
   instructor  User         @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
   lessons     Lesson[]
   enrollments Enrollment[]
@@ -109,6 +133,7 @@ model Course {
   @@index([category])
   @@index([level])
   @@index([status])
+  @@index([statusChangedById])
   @@map("courses")
 }
 

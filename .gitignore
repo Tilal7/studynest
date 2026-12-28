@@ -71,6 +71,13 @@ studynest-day-02.zip
 studynest-day-03.zip
 studynest-day-04.zip
 studynest-day-05.zip
+studynest-day-06.zip
+
+# runtime course-cover uploads (Day 6) - processed images written at
+# runtime, never committed. Approved sample fixtures used to seed a few
+# demo courses live under the tracked prisma/fixtures/course-covers/
+# instead - see docs/UPLOADS.md.
+/uploads/
 
 # agent / tooling artefacts (not part of the product)
 .claude/
