@@ -18,14 +18,30 @@ import {
   isAdmin,
 } from "@/server/auth/course-authorization";
 import { ServiceError } from "@/lib/api/service-error";
+import { deleteCoverFile } from "@/server/media/cover-storage";
 import type { SafeUser } from "@/types/user";
-import type { CourseFilters, CourseSummary, CourseDetailDTO } from "@/types/course";
+import type {
+  CourseFilters,
+  CourseSummary,
+  CourseDetailDTO,
+  CourseCoverDTO,
+} from "@/types/course";
 import {
   PAGE_SIZE,
   buildPagination,
   type CourseDiscoveryQuery,
   type CoursePagination,
 } from "@/lib/course-filters";
+
+/** Builds the public cover DTO, or `null` for a course with no cover set - a single place every projection (here and in sibling services like enrollment-service.ts) shares, so "what a cover looks like to the outside world" can't drift between the catalogue, the instructor view, the student dashboard, and the admin view. */
+export function toCoverDTO(row: {
+  coverKey: string | null;
+  coverWidth: number | null;
+  coverHeight: number | null;
+}): CourseCoverDTO | null {
+  if (!row.coverKey || row.coverWidth === null || row.coverHeight === null) return null;
+  return { key: row.coverKey, width: row.coverWidth, height: row.coverHeight };
+}
 
 /**
  * Business-facing course operations. Components and route handlers call
@@ -49,6 +65,7 @@ export async function getPublishedCourses(
     instructorName: course.instructor.name,
     lessonCount: course._count.lessons,
     createdAt: course.createdAt.toISOString(),
+    cover: toCoverDTO(course),
   }));
 }
 
@@ -98,6 +115,7 @@ export async function searchPublishedCourses(
       instructorName: row.instructorName,
       lessonCount: row.lessonCount,
       createdAt: row.createdAt.toISOString(),
+      cover: toCoverDTO(row),
     })),
     pagination: buildPagination(effectivePage, PAGE_SIZE, totalCount),
   };
@@ -115,6 +133,8 @@ export type InstructorCourseSummary = {
   lessonCount: number;
   enrollmentCount: number;
   createdAt: string;
+  updatedAt: string;
+  cover: CourseCoverDTO | null;
 };
 
 /** Only ever returns courses owned by `instructorId` - must be sourced from the verified session, never a route param or form field. */
@@ -128,6 +148,8 @@ export async function getCoursesForInstructor(
 export type AdminCourseSummary = InstructorCourseSummary & {
   instructorId: string;
   instructorName: string;
+  statusChangedAt: string | null;
+  statusChangedByName: string | null;
 };
 
 /** Every course on the platform, including drafts - administrative listing only. */
@@ -137,6 +159,8 @@ export async function getCoursesForAdmin(): Promise<AdminCourseSummary[]> {
     ...toInstructorSummary(course),
     instructorId: course.instructor.id,
     instructorName: course.instructor.name,
+    statusChangedAt: course.statusChangedAt ? course.statusChangedAt.toISOString() : null,
+    statusChangedByName: course.statusChangedBy?.name ?? null,
   }));
 }
 
@@ -150,6 +174,10 @@ function toInstructorSummary(course: {
   status: PublicationStatus;
   publishedAt: Date | null;
   createdAt: Date;
+  updatedAt: Date;
+  coverKey: string | null;
+  coverWidth: number | null;
+  coverHeight: number | null;
   _count: { lessons: number; enrollments: number };
 }): InstructorCourseSummary {
   return {
@@ -164,6 +192,8 @@ function toInstructorSummary(course: {
     lessonCount: course._count.lessons,
     enrollmentCount: course._count.enrollments,
     createdAt: course.createdAt.toISOString(),
+    updatedAt: course.updatedAt.toISOString(),
+    cover: toCoverDTO(course),
   };
 }
 
@@ -183,6 +213,9 @@ function toCourseDetailDTO(row: CourseRowWithOwner): CourseDetailDTO {
     publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    cover: toCoverDTO(row),
+    statusChangedAt: row.statusChangedAt ? row.statusChangedAt.toISOString() : null,
+    statusChangedByName: row.statusChangedBy?.name ?? null,
   };
 }
 
@@ -338,6 +371,12 @@ export async function updateCourse(
  * publish time, not a full history. Both transitions are idempotent in
  * effect (repeating one is a no-op on `status` but still a fresh
  * `publishedAt` for PUBLISH) and predictable regardless of starting state.
+ *
+ * Also records `statusChangedAt`/`statusChangedById` from the verified
+ * `writer` - never from client input - so both the instructor dashboard
+ * and the admin course table attribute a publication change to the
+ * actual authenticated actor who made it. This is a single
+ * last-change marker, not a full audit trail (docs/DATABASE.md).
  */
 export async function setCoursePublication(
   actor: SafeUser | null,
@@ -358,6 +397,8 @@ export async function setCoursePublication(
     {
       status: nextStatus,
       publishedAt,
+      statusChangedAt: new Date(),
+      statusChangedById: writer.id,
     },
   );
   if (result.count === 0) {
@@ -376,6 +417,13 @@ export async function setCoursePublication(
  * lessons and student enrolments at the database level (existing Day 1
  * relational rule, unchanged) - callers must disclose this to the user
  * before confirming (see `docs/API.md` "Course deletion").
+ *
+ * The cover file (if any) is only ever removed AFTER the database
+ * deletion has actually succeeded, and on a best-effort basis
+ * (`deleteCoverFile` never throws) - a cleanup failure here must never
+ * make a course deletion that already committed look like it failed or
+ * rolled back. See docs/UPLOADS.md "File replacement, removal and
+ * database consistency."
  */
 export async function deleteCourse(actor: SafeUser | null, slug: string): Promise<void> {
   const writer = requireWriteActor(actor);
@@ -391,4 +439,6 @@ export async function deleteCourse(actor: SafeUser | null, slug: string): Promis
       "This course was already modified or removed by someone else.",
     );
   }
+
+  await deleteCoverFile(course.coverKey);
 }

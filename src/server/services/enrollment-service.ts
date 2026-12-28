@@ -10,8 +10,9 @@ import { assertCanView } from "@/server/auth/course-authorization";
 import { ServiceError } from "@/lib/api/service-error";
 import { isUniqueConstraintConflict } from "@/lib/db/unique-constraint";
 import { calculateProgress } from "./progress";
+import { toCoverDTO } from "./course-service";
 import type { SafeUser } from "@/types/user";
-import type { Category, Level } from "@prisma/client";
+import type { Category, Level, CourseCoverDTO } from "@/types/course";
 
 export type StudentEnrollmentSummary = {
   id: string;
@@ -27,6 +28,7 @@ export type StudentEnrollmentSummary = {
     level: Level;
     instructorName: string;
     lessonCount: number;
+    cover: CourseCoverDTO | null;
   };
 };
 
@@ -63,6 +65,7 @@ export async function getEnrollmentsForStudent(
         level: row.course.level,
         instructorName: row.course.instructor.name,
         lessonCount: totalLessonCount,
+        cover: toCoverDTO(row.course),
       },
     };
   });

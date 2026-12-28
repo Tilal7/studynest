@@ -16,6 +16,11 @@ const courseWithOwnerSelect = {
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
+  coverKey: true,
+  coverWidth: true,
+  coverHeight: true,
+  statusChangedAt: true,
+  statusChangedBy: { select: { name: true } },
   instructor: { select: { id: true, name: true } },
   _count: { select: { lessons: true } },
 } satisfies Prisma.CourseSelect;
@@ -42,6 +47,9 @@ export type CourseDiscoveryRow = {
   createdAt: Date;
   instructorName: string;
   lessonCount: number;
+  coverKey: string | null;
+  coverWidth: number | null;
+  coverHeight: number | null;
 };
 
 /**
@@ -126,6 +134,9 @@ type RawCourseDiscoveryRow = {
   createdAt: Date;
   instructorName: string;
   lessonCount: bigint;
+  coverKey: string | null;
+  coverWidth: number | null;
+  coverHeight: number | null;
 };
 
 /**
@@ -175,6 +186,9 @@ export const courseRepository = {
           "courses"."level" as "level",
           "courses"."priceCents" as "priceCents",
           "courses"."createdAt" as "createdAt",
+          "courses"."coverKey" as "coverKey",
+          "courses"."coverWidth" as "coverWidth",
+          "courses"."coverHeight" as "coverHeight",
           "users"."name" as "instructorName",
           (SELECT COUNT(*) FROM "lessons" WHERE "lessons"."courseId" = "courses"."id") as "lessonCount"
         FROM "courses"
@@ -208,6 +222,9 @@ export const courseRepository = {
         level: true,
         priceCents: true,
         createdAt: true,
+        coverKey: true,
+        coverWidth: true,
+        coverHeight: true,
         instructor: {
           select: { name: true },
         },
@@ -233,6 +250,10 @@ export const courseRepository = {
         status: true,
         publishedAt: true,
         createdAt: true,
+        updatedAt: true,
+        coverKey: true,
+        coverWidth: true,
+        coverHeight: true,
         _count: { select: { lessons: true, enrollments: true } },
       },
     });
@@ -252,6 +273,12 @@ export const courseRepository = {
         status: true,
         publishedAt: true,
         createdAt: true,
+        updatedAt: true,
+        coverKey: true,
+        coverWidth: true,
+        coverHeight: true,
+        statusChangedAt: true,
+        statusChangedBy: { select: { name: true } },
         instructor: { select: { id: true, name: true } },
         _count: { select: { lessons: true, enrollments: true } },
       },
@@ -263,6 +290,24 @@ export const courseRepository = {
     return prisma.course.findUnique({
       where: { slug },
       select: courseWithOwnerSelect,
+    });
+  },
+
+  /**
+   * Minimal lookup by slug for the cover-delivery route - just enough
+   * to verify the requested key belongs to this exact course and to
+   * apply the same visibility policy (`canViewCourse`) every other read
+   * uses. Never selects anything beyond what that one decision needs.
+   */
+  async findBySlugForCover(slug: string) {
+    return prisma.course.findUnique({
+      where: { slug },
+      select: {
+        id: true,
+        instructorId: true,
+        status: true,
+        coverKey: true,
+      },
     });
   },
 
@@ -296,6 +341,11 @@ export const courseRepository = {
       priceCents: number;
       status: PublicationStatus;
       publishedAt: Date | null;
+      coverKey: string | null;
+      coverWidth: number | null;
+      coverHeight: number | null;
+      statusChangedAt: Date | null;
+      statusChangedById: string | null;
     }>,
   ): Promise<{ count: number }> {
     return prisma.course.updateMany({

@@ -68,3 +68,59 @@ export async function parseJsonBody(request: NextRequest): Promise<unknown> {
     throw ServiceError.invalidRequest("Request body must be valid JSON.");
   }
 }
+
+/**
+ * Reads a multipart/form-data body with a hard byte ceiling enforced
+ * WHILE reading the stream - not after buffering the whole thing, and
+ * not relying on `Content-Length` alone (a client can send that header
+ * inaccurately or omit it; a cheap early check against it here is only
+ * a fast-path rejection, never the actual security boundary). Once
+ * `maxBytes` is exceeded the stream is cancelled immediately and a
+ * client-safe `413` is thrown - no further bytes are read or buffered.
+ * `maxBytes` should be set to the real upload limit plus a small,
+ * fixed allowance for genuine multipart overhead (boundary markers,
+ * field headers) - never an open-ended body size.
+ */
+export async function parseBoundedFormData(
+  request: NextRequest,
+  maxBytes: number,
+): Promise<FormData> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    throw ServiceError.invalidRequest("Content-Type must be multipart/form-data.");
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw ServiceError.payloadTooLarge("Request body is too large.");
+  }
+
+  if (!request.body) {
+    throw ServiceError.invalidRequest("Request body is missing.");
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw ServiceError.payloadTooLarge("Request body is too large.");
+    }
+    chunks.push(value);
+  }
+
+  const bounded = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: Buffer.concat(chunks),
+  });
+  try {
+    return await bounded.formData();
+  } catch {
+    throw ServiceError.invalidRequest("Request body must be valid multipart/form-data.");
+  }
+}

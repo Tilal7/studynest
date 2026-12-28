@@ -40,6 +40,10 @@ export class ServiceError extends Error {
     return new ServiceError("LESSON_NOT_FOUND", 404, message);
   }
 
+  static notFound(message = "Not found."): ServiceError {
+    return new ServiceError("NOT_FOUND", 404, message);
+  }
+
   /** Course exists and is visible, but this actor has no enrolment in it - distinct from `courseNotFound` (which conceals existence) because course existence is already public once it's visible at all. */
   static notEnrolled(message = "You are not enrolled in this course."): ServiceError {
     return new ServiceError("NOT_ENROLLED", 403, message);
@@ -58,5 +62,13 @@ export class ServiceError extends Error {
 
   static conflict(message: string): ServiceError {
     return new ServiceError("CONFLICT", 409, message);
+  }
+
+  static payloadTooLarge(message: string): ServiceError {
+    return new ServiceError("PAYLOAD_TOO_LARGE", 413, message);
+  }
+
+  static unsupportedMediaType(message: string): ServiceError {
+    return new ServiceError("UNSUPPORTED_MEDIA_TYPE", 415, message);
   }
 }
