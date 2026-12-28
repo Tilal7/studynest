@@ -151,10 +151,20 @@ test.describe("Administrator course management", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL("**/admin");
 
-    await page.getByRole("link", { name: "Manage courses" }).click();
+    // Day 6 replaced the old standalone "Manage courses" link with a
+    // shared Overview/Users/Courses tab nav (AdminNav) across all three
+    // admin screens - see docs/DESIGN_SYSTEM.md "Course covers and
+    // administration (Day 6)".
+    await page.getByRole("link", { name: "Courses" }).click();
     await page.waitForURL("**/admin/courses");
     await expect(page.getByRole("heading", { name: "Manage courses" })).toBeVisible();
-    // The seeded Day 1 catalogue guarantees at least one course exists.
-    await expect(page.getByRole("link", { name: "Manage course" }).first()).toBeVisible();
+    // The seeded Day 1 catalogue guarantees at least one course exists. Each
+    // row's "Manage" link carries an `aria-label` naming its own course
+    // (Day 6), so a screen-reader user tabbing through the table hears a
+    // distinct destination per row instead of "Manage" repeated with no way
+    // to tell rows apart.
+    await expect(
+      page.getByRole("link", { name: "Manage Modern JavaScript Foundations" }),
+    ).toBeVisible();
   });
 });

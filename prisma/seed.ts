@@ -1,9 +1,13 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient, Role, Category, Level } from "@prisma/client";
 import { normalizeEmail } from "../src/lib/auth/normalize-email";
 import { hashPassword } from "../src/lib/auth/password";
 import { isUniqueConstraintConflict } from "../src/lib/db/unique-constraint";
+import { processUploadedCoverImage } from "../src/server/media/image-processing";
+import { writeCoverFile } from "../src/server/media/cover-storage";
 
 // Fictional dev-only credentials. Never used for anything beyond local
 // development/evaluation - see docs/AUTH.md "Seeded test accounts" for
@@ -52,7 +56,29 @@ type CourseSeed = {
   priceCents: number;
   instructorEmail: string;
   lessons: { title: string; content: string; videoUrl?: string }[];
+  /**
+   * Filename (under prisma/fixtures/course-covers/) of an approved
+   * sample cover to install for this course - ONLY ever applied at the
+   * moment this course is first created (same create-if-missing gate as
+   * every other seed field), never on a later reseed. An instructor
+   * replacing or removing this cover afterwards is a real, permanent
+   * edit that no reseed ever reverts - see docs/UPLOADS.md "Sample
+   * image initialisation."
+   */
+  coverFixture?: string;
 };
+
+const COVER_FIXTURES_DIR = path.resolve(__dirname, "fixtures", "course-covers");
+
+/** Processes an approved sample fixture through the exact same validation/re-encoding pipeline a real upload uses, then writes it to real cover storage - never a disconnected image the app itself never actually serves. */
+async function installCoverFixture(
+  fixtureFileName: string,
+): Promise<{ coverKey: string; coverWidth: number; coverHeight: number }> {
+  const raw = await readFile(path.join(COVER_FIXTURES_DIR, fixtureFileName));
+  const processed = await processUploadedCoverImage(raw);
+  const coverKey = await writeCoverFile(processed.buffer);
+  return { coverKey, coverWidth: processed.width, coverHeight: processed.height };
+}
 
 // Day 5: every course fixture gets a deterministic `createdAt`, assigned
 // below from each entry's position in the `courses` array (earliest
@@ -111,6 +137,7 @@ const courses: CourseSeed[] = [
     level: Level.BEGINNER,
     priceCents: 4900,
     instructorEmail: "hannah.whitfield@example.com",
+    coverFixture: "development.webp",
     lessons: [
       {
         title: "Variables, Types and Scope",
@@ -180,6 +207,7 @@ const courses: CourseSeed[] = [
     level: Level.BEGINNER,
     priceCents: 3900,
     instructorEmail: "marcus.ferreira@example.com",
+    coverFixture: "design.webp",
     lessons: [
       {
         title: "Contrast, Balance and Hierarchy",
@@ -249,6 +277,7 @@ const courses: CourseSeed[] = [
     level: Level.BEGINNER,
     priceCents: 5400,
     instructorEmail: "hannah.whitfield@example.com",
+    coverFixture: "data-science.webp",
     lessons: [
       {
         title: "Python Syntax Refresher for Data Work",
@@ -641,6 +670,7 @@ const courses: CourseSeed[] = [
     level: Level.BEGINNER,
     priceCents: 4400,
     instructorEmail: "marcus.ferreira@example.com",
+    coverFixture: "business.webp",
     lessons: [
       {
         title: "Analysing a Competitive Market",
@@ -1054,6 +1084,20 @@ async function main() {
         },
       }));
     courseIds.set(course.slug, record.id);
+
+    // Cover fixtures are installed only at the moment this course is
+    // first created - never on a later reseed, and never overwriting an
+    // instructor's own upload or an intentional removal (see the
+    // `coverFixture` field's own documentation above).
+    if (isNewCourse && course.coverFixture) {
+      const { coverKey, coverWidth, coverHeight } = await installCoverFixture(
+        course.coverFixture,
+      );
+      await prisma.course.update({
+        where: { id: record.id },
+        data: { coverKey, coverWidth, coverHeight },
+      });
+    }
 
     // Lessons are only ever seeded at the moment their course is first
     // created, never per-lesson-position on every rerun. Checking each
