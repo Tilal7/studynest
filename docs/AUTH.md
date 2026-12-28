@@ -711,3 +711,27 @@ replaces, the Day 2/3 foundation:
 
 Endpoint-by-endpoint behaviour and the entitlement-composition rule in
 full: `docs/API.md` §10, §15-16.
+
+## 23. Day 6: role changes and session revocation
+
+`validateSession`/`sessionRepository.findByTokenHash` already re-join
+the live `users` row on every single authenticated request - this
+predates Day 6 and was never a cached/stale role lookup. A role change
+therefore already takes effect on the affected user's very next
+request, with zero Day 6 code involved. Day 6 adds one further,
+explicit guarantee on top: a **genuine** role change
+(`changeUserRole`) additionally deletes every one of the target's
+existing `Session` rows in the same step, forcing a clean re-login
+rather than leaving their old cookie merely "technically revalidated
+with a new role" on their next click. A **no-op** change (requested
+role equals current role) does not revoke sessions - see
+`docs/ADMIN.md` for the full policy and
+`tests/integration/admin-role-service.test.ts` for the behavioural
+proof of both cases. The administrator performing a role change on
+someone else is never affected - only the target's sessions are
+touched.
+
+Self-demotion is blocked entirely (§`docs/ADMIN.md`), and the platform
+can never be left with zero administrators, including under genuine
+concurrent reciprocal demotion attempts (tested directly, not merely
+asserted) - see `docs/ADMIN.md` "Role-transition policy."

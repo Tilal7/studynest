@@ -1,4 +1,4 @@
-# StudyNest — QA Report (Day 1 + Day 2 + Day 3 + Day 4 + Day 5)
+# StudyNest — QA Report (Day 1 + Day 2 + Day 3 + Day 4 + Day 5 + Day 6)
 
 All commands below were actually run against this codebase (Node.js
 v24.18.0, Windows). Output is condensed where noted but not fabricated.
@@ -1649,3 +1649,461 @@ npm run test:e2e       # 162/162 (was 146; +16: 8 new catalogue tests x 2 browse
 No test was weakened or removed to reach this result; every new test
 reproduces a scenario the review named or a bug the fix work actually
 uncovered.
+
+## 40. Day 6: secure image uploads and admin panel verification
+
+### 40.1 Dependency: Sharp as an explicit direct dependency
+
+The brief's explicit warning — that the existing lockfile already
+pulls in Sharp transitively (via Next.js's own image tooling), and
+that depending on that transitive copy without pinning it directly
+would be a real risk — was followed exactly as stated:
+
+```
+npm ls sharp
+```
+
+```
+studynest@0.1.0
++-- next@16.5.3
+|   `-- sharp@0.35.6 deduped
+`-- sharp@0.35.6
+```
+
+`sharp@0.35.6` is now an explicit entry in `package.json`'s
+`dependencies`, and it resolves to the **same** version Next.js's own
+tooling already uses (`deduped`) - no duplicate native binary, no
+version drift between what this project's code imports and what the
+framework already ships. Confirmed the bundled `libvips` build
+supports JPEG/PNG/WebP decode and encode before relying on it (see
+`docs/UPLOADS.md`).
+
+```
+npm audit
+```
+
+Result: **the same 4 pre-existing high-severity advisories as every
+prior day's report** (`effect`/`mysql2`, reached only through
+`prisma`'s own devDependency chain - see §16) - `sharp` itself
+introduces zero new advisories. Confirmed directly:
+`npm audit --json` lists exactly `@prisma/config`, `effect`, `mysql2`,
+`prisma` as the vulnerable packages; `sharp` does not appear.
+
+### 40.2 Database migration evidence
+
+`prisma/migrations/20261228182116_add_course_cover_and_status_attribution/migration.sql`
+was generated with `--create-only` and read before being applied - as
+expected from the Day 3/Day 4 precedent, adding `statusChangedById`
+(a new foreign key) forced a full table rebuild (`RedefineTables`) of
+`courses`, which would have silently dropped all **4** pre-existing
+hand-written `CHECK` constraints (price, category, level, status) had
+the generated SQL been applied as-is. Fixed the same way as every
+prior day: hand-restored all 4 original constraints in the
+regenerated `CREATE TABLE`, plus 2 new ones (`coverWidth`/`coverHeight`
+each `IS NULL OR ... > 0`), the `statusChangedById` FK with
+`ON DELETE SET NULL`, and the new `coverKey` unique index.
+
+**Verified empirically, using isolated database copies - never the
+active `dev.db`:**
+
+A genuine Day 5-era database was built from scratch (a `git worktree`
+checked out at the approved Day 5 baseline commit `f6519c0`, migrated
+with only the 5 Day 5-era migration files, then seeded with that
+commit's own `seed.ts` - not a hand-written fixture) to get real,
+independently-reproducible "populated Day 5" data, rather than reusing
+a database this same session had already upgraded earlier:
+
+```
+Seed complete (Day 5 baseline): {
+  users: 9, instructors: 2, students: 6, admins: 1,
+  courses: 21, lessons: 87, enrollments: 16,
+  lessonCompletions: 38, seedFixtureInits: 16
+}
+```
+
+The Day 6 migration was then applied to a copy of that exact database
+file:
+
+| Check                                                                                                                                    | Result                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Fresh migration from an empty database - all 6 migrations apply                                                                          | **Pass**                   |
+| Day 6 migration applied to the independently-built populated Day 5 copy                                                                  | **Pass**                   |
+| Every row count identical before/after (`users`/`courses`/`lessons`/`enrollments`/`lesson_completions`: 9/21/87/16/38, unchanged)        | **Pass**                   |
+| `PRAGMA foreign_key_check` after migration                                                                                               | **Pass** - zero violations |
+| All 21 pre-existing courses' new `coverKey`/`statusChangedAt` columns are `NULL` (never backfilled/fabricated)                           | **Pass**                   |
+| Resulting `courses` table SQL includes all **6** CHECK constraints (4 original + 2 new), read directly via `better-sqlite3`, not assumed | **Pass**                   |
+| New `courses_coverKey_key` unique index and `statusChangedById` FK (`ON DELETE SET NULL`) present                                        | **Pass**                   |
+
+Full reasoning in `docs/DATABASE.md` "Day 6: cover metadata and status
+attribution."
+
+### 40.3 Seed script: fresh install and reseed idempotency
+
+```
+rm prisma/dev.db && npx prisma migrate deploy && npm run db:seed
+```
+
+```
+Seed complete: {
+  users: 9, instructors: 2, students: 6, admins: 1,
+  courses: 21, lessons: 87, enrollments: 16,
+  lessonCompletions: 38, seedFixtureInits: 16
+}
+```
+
+Identical counts to every prior day's fresh-install baseline - Day 6
+added no new seed users/courses/lessons, only cover images attached to
+4 of the 21 existing fixture courses. Directly inspected:
+
+```
+courses with cover: modern-javascript-foundations, the-principles-of-visual-design,
+                     python-for-data-analysis, business-strategy-fundamentals
+                     (4 distinct UUID-named .webp keys, each 1200x675)
+courses without cover: 17
+```
+
+Re-running `npm run db:seed` immediately afterward reproduces the
+identical counts **and the identical 4 `coverKey` values, byte-for-byte
+the same UUIDs** - confirming the fixture-install gate
+(`isNewCourse && course.coverFixture`, the same "only at genuine
+first-creation" pattern every other seed field already uses) never
+re-applies, re-processes, or re-uploads on a rerun. This is the exact
+property the brief requires: reseeding must never overwrite an
+instructor's own upload or restore a deliberately-removed cover.
+
+### 40.4 Image validation pipeline (signature → decode → re-encode)
+
+```
+tests/integration/image-processing.test.ts - 17/17 passed
+```
+
+Every case the brief explicitly mandated, run against genuine small
+binary image fixtures (valid JPEGs/PNGs/WebPs, a real corrupted file,
+a real renamed text file, a real SVG, a real PDF, a real GIF, a
+genuinely multi-frame WebP built via `sharp([frame1, frame2], {join:
+{animated: true}})`) - never a fabricated "MIME-wrapped text" stand-in:
+
+| Check                                                                                                                                                   | Result   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Valid JPEG/PNG/WebP all accepted and re-encoded to WebP                                                                                                 | **Pass** |
+| Empty file rejected                                                                                                                                     | **Pass** |
+| File exactly at the 2,097,152-byte boundary accepted                                                                                                    | **Pass** |
+| File one byte over the boundary rejected                                                                                                                | **Pass** |
+| No recognised binary signature (renamed `.txt`/script) rejected                                                                                         | **Pass** |
+| SVG rejected even with an image-like extension                                                                                                          | **Pass** |
+| PDF rejected                                                                                                                                            | **Pass** |
+| GIF rejected (not on the allowed-format list)                                                                                                           | **Pass** |
+| Corrupted/truncated body behind a valid signature rejected                                                                                              | **Pass** |
+| Signature/content mismatch (PNG signature, JPEG body) rejected                                                                                          | **Pass** |
+| Genuinely animated (multi-frame) WebP rejected                                                                                                          | **Pass** |
+| Image exceeding the ~16-megapixel decoded limit rejected (`sharp`'s own `limitInputPixels`)                                                             | **Pass** |
+| A smaller-than-target image is never upscaled                                                                                                           | **Pass** |
+| A wider-than-target image is resized down to 1200px, aspect preserved                                                                                   | **Pass** |
+| Re-encoded output has no EXIF metadata (confirmed via `sharp().metadata()` on the actual output buffer, not assumed from "re-encoding should strip it") | **Pass** |
+
+**A genuine test-construction finding, not a product bug**: an earlier
+attempt to build the animated-WebP fixture via a raw-input
+`pageHeight` option did not actually produce a multi-page file -
+confirmed by checking `sharp(buf, {pages: -1}).metadata().pages` was
+still `1`. Rebuilt using `sharp([frame1, frame2], {join: {animated:
+true}})`, confirmed `pages === 2` on the resulting buffer, and - the
+decisive check - confirmed the **production validation code path**
+(which calls plain `sharp(buffer, {failOn: "error", limitInputPixels:
+N})`, no special animated-detection flag) still correctly reports
+`pages > 1` and rejects it, proving the rejection is a property of the
+real decode call this app actually makes, not an artefact of how the
+test fixture was constructed.
+
+### 40.5 Filesystem storage safety
+
+```
+tests/integration/cover-storage.test.ts - 12/12 passed
+```
+
+Run against a fresh `os.tmpdir()` directory per test file via
+`COURSE_COVERS_DIR` - never the developer's real `uploads/` directory:
+
+| Check                                                                                                   | Result   |
+| ------------------------------------------------------------------------------------------------------- | -------- |
+| Directory traversal (`../`) in a storage key rejected                                                   | **Pass** |
+| An absolute-path storage key rejected                                                                   | **Pass** |
+| A key with the wrong extension rejected                                                                 | **Pass** |
+| A key that is not a well-formed UUID rejected                                                           | **Pass** |
+| A valid key writes a file and reads it back correctly                                                   | **Pass** |
+| Two uploads of byte-identical content get two distinct, unique keys                                     | **Pass** |
+| Reading a nonexistent key returns `null`, not a thrown error                                            | **Pass** |
+| Reading an invalid key returns `null` **without ever touching the filesystem** with the untrusted value | **Pass** |
+| Deleting an invalid/nonexistent key is a safe no-op                                                     | **Pass** |
+| Deleting a real key actually removes the file                                                           | **Pass** |
+
+### 40.6 Cover upload/replace/remove service lifecycle
+
+```
+tests/integration/course-cover-service.test.ts - 9/9 passed
+```
+
+Run against a real (temporary, migrated) SQLite database and an
+isolated temporary storage directory:
+
+| Check                                                                                  | Result   |
+| -------------------------------------------------------------------------------------- | -------- |
+| A successful upload: the database reference and the real file both exist               | **Pass** |
+| Replacing a cover deletes the old file and leaves only the new one referenced          | **Pass** |
+| Removing a cover clears the database reference and deletes the file                    | **Pass** |
+| Removing a cover when none is set is a safe no-op                                      | **Pass** |
+| A failed (invalid-image) upload modifies **neither** the course row nor the filesystem | **Pass** |
+| A non-owning instructor cannot upload a cover to another instructor's course           | **Pass** |
+| An administrator can upload a cover to another instructor's course                     | **Pass** |
+| Uploading to a nonexistent course slug fails cleanly, writing no orphan file           | **Pass** |
+| Deleting a course removes its cover file                                               | **Pass** |
+
+The "failed upload modifies neither" case is the direct test of the
+brief's required write sequence (validate → write new file → persist
+DB reference → clean up only after success) - a rejected image never
+reaches the filesystem step at all, so there is nothing to roll back.
+
+### 40.7 Admin role-change service and session revocation
+
+```
+tests/integration/admin-role-service.test.ts - 9/9 passed
+```
+
+| Check                                                                                                                                                                 | Result   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| An administrator cannot change their own role (self-demotion blocked)                                                                                                 | **Pass** |
+| A nonexistent target user is rejected                                                                                                                                 | **Pass** |
+| A no-op role change (same role) succeeds without writing or revoking any session                                                                                      | **Pass** |
+| A genuine role change revokes the target's existing sessions in the same operation                                                                                    | **Pass** |
+| An instructor who still owns a course cannot be moved away from INSTRUCTOR                                                                                            | **Pass** |
+| A student with an active enrolment cannot be moved away from STUDENT                                                                                                  | **Pass** |
+| An eligible student with no enrolments **can** be promoted to instructor                                                                                              | **Pass** |
+| The repository-level last-administrator guard rejects demoting the platform's last admin                                                                              | **Pass** |
+| At least one administrator survives under genuinely concurrent reciprocal demotion attempts (`Promise.allSettled`, two admins each demoting the other simultaneously) | **Pass** |
+
+**A self-caught design correction while writing these tests**: an
+early draft tried to reach the "last administrator" guard through a
+single sequential service call with a "stale" acting admin - but
+self-demotion is already blocked, so the acting admin, by
+construction, is never the target and always remains an admin
+afterward; that scenario is logically unreachable through any single
+sequential call. Corrected by testing the actual atomic guard
+(`adminRepository.demoteAdminIfNotLast`, a single `UPDATE ... WHERE
+role='ADMIN' AND (SELECT COUNT(*) ...)>1` statement) directly, and
+keeping a **separate** genuine-concurrency test for the real race
+(two different admins reciprocally demoting each other at the same
+moment) - the two tests exercise different failure modes and neither
+could substitute for the other.
+
+### 40.8 Full regression (Day 1-6 combined)
+
+```
+npm run lint            # Pass - 0 errors, 0 warnings
+npm run format:check    # Pass (one new test file needed a Prettier pass before this run - fixed, not skipped)
+npx next typegen && npm run typecheck   # Pass - 0 errors
+npm run test            # 317/317 (was 270 at the Day 5 baseline; +47 Day 6 tests: 17 image-processing +
+                         #   12 cover-storage + 9 course-cover-service + 9 admin-role-service)
+npm run build           # Pass - all routes compiled, including the 2 new cover routes and 3 new admin routes
+```
+
+```
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /admin
+├ ƒ /admin/courses
+├ ƒ /admin/users
+├ ƒ /api/admin/courses
+├ ƒ /api/admin/users
+├ ƒ /api/admin/users/[userId]/role
+├ ƒ /api/courses
+├ ƒ /api/courses/[slug]
+├ ƒ /api/courses/[slug]/cover
+├ ƒ /api/courses/[slug]/cover/[key]
+├ ƒ /api/courses/[slug]/enroll
+├ ƒ /api/courses/[slug]/lessons
+├ ƒ /api/courses/[slug]/lessons/[lessonId]
+├ ƒ /api/courses/[slug]/lessons/[lessonId]/completion
+├ ƒ /api/courses/[slug]/lessons/[lessonId]/learn
+├ ƒ /api/courses/[slug]/lessons/reorder
+├ ƒ /api/courses/[slug]/publication
+├ ƒ /api/instructor/courses
+├ ƒ /api/student/enrollments
+├ ƒ /courses/[slug]
+├ ƒ /dashboard
+├ ƒ /dashboard/courses
+├ ƒ /dashboard/courses/[slug]/edit
+├ ƒ /dashboard/courses/[slug]/lessons/[lessonId]/edit
+├ ƒ /dashboard/courses/new
+├ ƒ /dashboard/learning
+├ ○ /icon.svg
+├ ƒ /learn/[slug]/[lessonId]
+├ ƒ /login
+├ ƒ /register
+└ ƒ /unauthorized
+
+ƒ Proxy (Middleware)
+```
+
+Every new Day 6 route (`/admin/users`, the cover upload/delivery
+routes, the admin role route) is correctly dynamic, exactly like every
+other session- or database-dependent route in this app - none of them
+is statically cached with data that could go stale after a role
+change, a cover replacement, or a publication/deletion action.
+
+### 40.9 A real regression this suite caught before submission
+
+Running the full pre-existing Playwright suite after the Day 6 admin
+UI rewrite surfaced **one genuine regression on both browser
+projects**: `course-management.spec.ts`'s pre-existing "an
+administrator can reach and use the course-management listing" test
+clicked a link named "Manage courses", which no longer exists - Day 6
+replaced the old standalone link with a shared Overview/Users/Courses
+tab navigation (`AdminNav`) reused across all three admin screens, and
+the tab is labelled "Courses" for consistency with "Overview" and
+"Users", not "Manage courses". This is an intentional UI change
+(the brief explicitly asks for "clear nav between Overview/Users/
+Courses"), so the test was updated to click the "Courses" tab rather
+than reverting the navigation.
+
+The same test run surfaced a **second, genuine, independent finding**
+while investigating the first: the admin courses table's per-row
+"Manage" action link had the literal text "Manage" on every row, with
+no way for a screen-reader user navigating by link name (a common
+assistive-technology shortcut) to tell rows apart - a real
+accessibility regression introduced by this day's switch from a
+card grid (where "Manage course" sat inside a card already containing
+the course title) to a dense table. Fixed by adding
+`aria-label={\`Manage ${course.title}\`}` to each row's link, keeping
+the visible text short ("Manage") while giving each row a distinct
+accessible name. The test was strengthened to assert on the new,
+specific accessible name (`"Manage Modern JavaScript Foundations"`)
+rather than loosened to `.first()` as it had been previously.
+
+```
+npm run test:e2e        # 172/172 (was 162 at the Day 5 baseline; +10: the new admin-and-covers.spec.ts
+                         #   (5 tests x 2 browser projects), after the 2 fixes above)
+```
+
+No existing Day 1-5 test was skipped, removed, or weakened to reach
+this result; the two changes above are the same kind of deliberate,
+documented update this report has made on every prior day for a real,
+intentional UI change (§32.5, §37.5, §39) - never a change made to
+force a failing assertion to pass without investigating why it failed.
+
+### 40.10 Database integrity spot-checks on the live development database
+
+Directly inspected the actual, currently-running development database
+(not a disposable test copy) after the fresh-install-plus-reseed in
+§40.3:
+
+```
+PRAGMA foreign_key_check  -> []  (zero violations)
+```
+
+All 21 seeded courses' `coverKey` values are either `NULL` or a
+distinct, well-formed `<uuid>.webp` string with no two courses sharing
+a key - consistent with the unique index added in §40.2 and the
+per-upload randomness verified in §40.5.
+
+### 40.11 Reviewer-first user acceptance testing
+
+Same method as every prior day (§35.6, §37.6): real Chromium rendering
+via Playwright against the actual production build (`npm run build &&
+npm run start`) and a freshly-reseeded, 21-course database, plus direct
+visual inspection of the resulting screenshots - not a claim of a
+live, human-operated click-through session, which this environment
+still does not support.
+
+**A data-integrity check caught before finalising this section**: the
+first capture pass reused a server that had just been exercised by
+several earlier iterations of the capture script itself (building the
+script, fixing selectors, retrying a cookie-sharing mistake), leaving
+3 disposable "Screenshot Reviewer" accounts in the database - the
+admin overview showed "7 Students" and the users table listed three
+near-identical throwaway rows, inconsistent with the documented 6/2/1
+seed baseline. The same class of issue as the Day 5 incident (§37.8) -
+caught the same way, during this report's own review of its own
+evidence, not by a later reviewer. Fixed by stopping the server
+(confirmed the exact PID via `Get-CimInstance Win32_Process` before
+touching anything, same discipline as every prior day), deleting and
+freshly re-migrating and reseeding `dev.db`, restarting, and
+recapturing the three affected screenshots (`day6-admin-overview.png`,
+`day6-admin-users.png`, `day6-role-change-success.png`) against the
+clean state - the role-change screenshot still needed exactly one
+fresh disposable account to demonstrate a live change, which is
+expected and is exactly what a real reviewer following the walkthrough
+would also do.
+
+**What was inspected and confirmed, screenshot by screenshot:**
+
+| Screenshot                            | What it shows                                               | Observed result                                                                                                                                                                                         |
+| ------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `day6-course-creation-preview.png`    | Instructor editing a cover-less course, a valid file chosen | Immediate local preview in the 16:9 frame, "Save cover"/"Choose image" controls, the course's existing details/curriculum/publication/delete sections all still present and unaffected.                 |
+| `day6-invalid-file.png`               | Same course, `package.json` chosen as the "cover"           | No preview rendered (correctly falls back to the branded Development placeholder, not a broken-image icon), clear inline error "Only JPEG, PNG and WebP images are accepted."                           |
+| `day6-catalogue-covers.png`           | Guest homepage, default (newest) sort                       | A mix of real cover images (one course's genuine custom composition visible) and branded, category-tinted placeholders side by side in one grid - never a generic grey box or broken image.             |
+| `day6-course-detail-cover.png`        | Guest viewing "Python for Data Analysis"                    | Real cover image in a clean 16:9 frame above the title/price/curriculum, correct category icon and accent, honest "no real payment is collected" copy unchanged from Day 4.                             |
+| `day6-student-dashboard-covers.png`   | Olivia Bennett's "My Learning", 3 enrolled courses          | Two real cover images and one branded placeholder on the same page - confirms covers and placeholders coexist correctly, not just in isolation.                                                         |
+| `day6-admin-overview.png`             | Platform overview (post-fix, clean database)                | Real counts matching the documented seed baseline exactly (6 students/2 instructors/1 admin/21 courses/21 published/0 drafts/87 lessons/16 enrolments) - no fabricated metric anywhere.                 |
+| `day6-admin-users.png`                | Users table (post-fix, clean database)                      | Name/email/joined/role columns, the acting admin's row clearly marked "You" with role-change disabled and an explanatory label, every other row has a functional role selector.                         |
+| `day6-role-change-success.png`        | A disposable student promoted to Instructor                 | Inline "Role updated to Instructor." success message directly under the changed row, same established feedback pattern as every other async action in this app.                                         |
+| `day6-admin-courses.png`              | Courses table, all 21 rows                                  | Cover thumbnail/placeholder, title, owning instructor (both Hannah's and Marcus's courses interleaved), status, lesson/enrolment counts, a real last-updated date, and Manage/Unpublish/Delete per row. |
+| `day6-course-delete-confirmation.png` | Admin courses table with the Delete action in focus         | The Delete button and its row's course clearly visible; the native `window.confirm()` dialog itself is OS/browser-chrome and cannot be captured in a page screenshot - see the note below.              |
+| `day6-mobile-upload.png`              | Instructor course editor at 375px                           | Cover-image section, course-details form, curriculum list, publication and delete-consequence copy all stack correctly with no horizontal overflow.                                                     |
+
+**Why there is no screenshot of the native delete-confirmation dialog
+itself**: `window.confirm()` is rendered by the browser process, not
+the page's DOM, so Chromium's `Page.captureScreenshot` (what Playwright
+uses) cannot include it regardless of timing - confirmed empirically
+while building the capture script: awaiting a screenshot before
+dismissing the dialog deadlocks the page entirely, because the
+dialog's synchronous nature blocks the same renderer thread the
+screenshot needs. The dialog's exact wording (naming the course and
+its real lesson/enrolment/completion-history consequences) is already
+verified directly by `tests/integration` and the `confirmMessage`
+assertions in `tests/e2e`, not by this screenshot - stated plainly
+rather than papered over with a misleading capture.
+
+**Not claimed**: a live, human-operated click-through session in a
+desktop windowed browser. The real-browser automated suite (§40.4-§40.9)
+plus direct visual inspection of these screenshots is what this
+environment actually supports, and is what is reported here.
+
+## 41. Known limitations (Day 6)
+
+- **Cover storage is local disk, not a persistent object store.** On a
+  deployment platform with an ephemeral or read-only filesystem,
+  uploaded covers would not survive a redeploy - the approved sample
+  fixtures (tracked in git) are unaffected, only instructor-uploaded
+  runtime covers. See `docs/UPLOADS.md` "Storage location and
+  limitations."
+- **No scheduled orphan-cleanup job.** The upload/replace/remove
+  sequence is designed so an orphaned file (written just before a
+  crash, with no matching database reference) is rare and always
+  harmless unused disk space, never a dangling reference a request
+  could serve - but nothing periodically sweeps for and deletes such
+  files. A manual cleanup procedure is documented, not automated.
+- **General user-account deletion is not implemented.** The brief asks
+  for protection against self-deletion mistakes, not a deletion
+  feature - none was added, and this is stated explicitly rather than
+  silently absent. See `docs/ADMIN.md` "Account-deletion scope."
+- **Publication-status actor attribution is forward-looking only.**
+  `statusChangedAt`/`statusChangedBy` are recorded starting with this
+  day's migration - never fabricated for courses published before this
+  feature existed (all 21 seeded courses correctly show `NULL` for
+  both, confirmed in §40.2, not a backfilled guess).
+- **The native `window.confirm()` course-delete dialog cannot be
+  captured in a screenshot** (§40.11) - a browser-chrome limitation,
+  not a product gap; its exact wording is verified by automated tests
+  instead.
+- This report's UAT section is based on real browser-engine rendering
+  plus direct visual inspection of resulting screenshots and a
+  comprehensive automated interactive test suite, not a human-operated
+  interactive session - the same honestly-stated limitation as every
+  prior day's report, not upgraded without new evidence.
+- Title sorting/search case-folding limitations (SQLite `NOCASE`/ASCII
+  `LIKE`, §38) are unchanged by Day 6 and carried forward as-is.
+
+This is an honest assessment, not a self-awarded perfect score: Day
+6's secure image uploads and admin panel are functionally complete
+against the brief and extensively verified by the evidence above
+(§40.1-§40.11), with the specific, concrete limitations listed here.

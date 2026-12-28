@@ -207,6 +207,34 @@ template:
   (search, filter, sort, pagination), so adjusting a filter never
   yanks the viewport back to the hero.
 
+## Course covers and administration (Day 6)
+
+- **Cover frame**: a consistent 16:9 (`aspect-video`) frame with
+  `object-cover` everywhere a course appears - catalogue cards, course
+  detail, student/instructor dashboards, the admin table. An uploaded
+  image's own aspect ratio is cropped to fit this frame rather than
+  distorted or left inconsistent card-to-card.
+- **Branded placeholder, not a generic grey box**: a course with no
+  cover shows the same category-tinted background
+  (`categoryMeta[category].accentSoft`) and outline icon used
+  throughout the existing category system, so the fourth (Business)
+  category introduced in Day 5 and the new placeholder read as part of
+  one coherent system, not a bolted-on addition.
+- **Admin tables reuse existing primitives**: `CourseStatusBadge`,
+  `categoryMeta`, `CategoryIcon`, and `ConfirmSubmitButton` are the same
+  components the instructor dashboard already uses - the admin
+  workspace is a restrained, data-dense extension of the existing
+  visual language, not a new "admin dashboard template" aesthetic. No
+  gradients, decorative stat cards, or fabricated charts were added;
+  every number shown is a real, live database count.
+- **Motion stays purposeful and respects `prefers-reduced-motion`**: the
+  cover-upload preview appears immediately on file selection with no
+  animation that could obscure a validation error; role-change and
+  publish/unpublish feedback is a plain inline status message
+  (`role="status"`/`role="alert"`, `aria-live="polite"`), consistent
+  with every other async-feedback pattern already established in this
+  app (form errors, enrolment confirmation).
+
 ## Layout and spacing
 
 - Content is constrained to a `max-w-6xl` container with `px-6`

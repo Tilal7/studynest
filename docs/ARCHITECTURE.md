@@ -403,7 +403,41 @@ composite-foreign-key reasoning: `docs/DATABASE.md`.
   category migration" for why this required a hand-authored migration
   rather than an ordinary `prisma migrate dev`.
 
-## 15. Future scalability considerations
+## 15. Day 6: cover-image and administration architecture
+
+**Media pipeline** (`src/server/media/`) is split into two single-
+purpose modules, mirroring this project's existing repository/service
+layering: `image-processing.ts` (pure validation/re-encoding, no
+filesystem or database access) and `cover-storage.ts` (filesystem-only,
+no validation logic). `course-cover-service.ts` composes them with the
+existing course-authorization/repository layer - upload/replace/remove
+each resolve ownership through the same `resolveCourseForWrite` every
+other course write already uses, before any image decoding happens.
+
+**Delivery is a plain Route Handler, not `next/image`** - the built-in
+optimiser sits behind a shared cache with no concept of this route's
+per-request draft/published authorisation decision; see
+`docs/UPLOADS.md` for the full reasoning. `CourseCoverImage`
+(`src/components/courses/course-cover-image.tsx`) is the single display
+component every surface imports, so this choice is made once, not
+re-derived per page.
+
+**Admin enforcement mirrors the existing course-ownership model**: the
+admin course actions (`src/app/(site)/admin/courses/actions.ts`)
+explicitly `requireRole(Role.ADMIN)` before calling the same
+`setCoursePublication`/`deleteCourse` services the instructor dashboard
+uses - there is deliberately no second, parallel admin-only
+implementation of course mutations to keep in sync. Role changes
+(`src/server/services/admin-service.ts`) are new, Day-6-only logic with
+no Day 1-5 analogue; see `docs/ADMIN.md` for the full guard sequence.
+
+**Sharp is a direct, explicit dependency** (it was already present
+transitively via Next.js's own image tooling) at the exact version
+verified compatible with this project's Node runtime - never relied
+upon as an undeclared transitive package that could disappear on a
+future `npm install`.
+
+## 16. Future scalability considerations
 
 - **SQLite → PostgreSQL**: swap `datasource { provider = "sqlite" }` for
   `"postgresql"`, replace the `@prisma/adapter-better-sqlite3` adapter
@@ -425,3 +459,11 @@ composite-foreign-key reasoning: `docs/DATABASE.md`.
   (see `docs/QA_REPORT.md` for the verified caching behaviour); an ISR
   `revalidate` window can be added once content changes become
   infrequent enough to benefit from it.
+- **Cover-image storage**: `uploads/course-covers/` is a local
+  filesystem directory, not persistent across an ephemeral/serverless
+  deployment target (`docs/UPLOADS.md`). A real deployment needs either
+  a mounted persistent volume or migrating `cover-storage.ts` to an
+  object store (S3-compatible, etc.) - the module's
+  write/read/delete interface is small and already isolated behind
+  `course-cover-service.ts`, so this would not require touching the
+  validation pipeline or any calling code.

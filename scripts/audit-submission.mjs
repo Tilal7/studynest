@@ -5,8 +5,9 @@
  *
  *   1. Forbidden files/directories that must never be submitted - real
  *      env files, SQLite databases, node_modules, build output, git
- *      history, browser auth storage state, previous archives, and
- *      private agent-tooling files (session checkpoints, instructions).
+ *      history, browser auth storage state, previous archives,
+ *      unauthorised runtime course-cover uploads, and private
+ *      agent-tooling files (session checkpoints, instructions).
  *   2. Content patterns that look like a real secret - private key
  *      blocks, cloud-provider key formats, generic high-entropy
  *      SECRET/TOKEN/KEY-ish assignments - reporting only the file:line
@@ -47,6 +48,13 @@ const FORBIDDEN_DIR_NAMES = new Set([
   "blob-report",
   ".vitest-tmp",
   "coverage",
+  // Day 6: the gitignored runtime course-cover upload directory
+  // (`/uploads/`, see .gitignore and docs/UPLOADS.md). Approved sample
+  // cover images are tracked separately under
+  // `prisma/fixtures/course-covers/` and are intentionally NOT in this
+  // list - that directory is a legitimate, reviewed part of the
+  // submission, not a forbidden runtime artefact.
+  "uploads",
 ]);
 
 const FORBIDDEN_FILE_PATTERNS = [

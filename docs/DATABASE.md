@@ -582,3 +582,51 @@ links, the instructor create/edit course forms, and the admin
 category breakdown (already a dynamic `groupBy`, needing no code
 change) - was updated or confirmed to already handle a fourth value
 generically rather than enumerating three by hand.
+
+## Day 6: cover metadata and status attribution
+
+Adds to `Course`: `coverKey` (unique, nullable), `coverWidth`,
+`coverHeight` (both nullable, `CHECK (... IS NULL OR ... > 0)`), and
+`statusChangedAt`/`statusChangedById` (nullable, the latter a FK to
+`User` with `onDelete: SetNull`). Migration
+`20261228182116_add_course_cover_and_status_attribution`.
+
+Introducing the `statusChangedBy` relation forces a table rebuild
+(SQLite cannot add a FOREIGN KEY-constrained column via a plain
+`ALTER TABLE ADD COLUMN` the way it can add other nullable columns) -
+same `RedefineTables` pattern as the Day 3 and Day 5 migrations before
+it. **Critical, and specifically checked for**: Prisma's own
+auto-generated version of this migration (via `prisma migrate dev
+--create-only`) silently dropped all four pre-existing hand-written
+`CHECK` constraints (`priceCents >= 0`, the category allowlist, the
+level allowlist, the status allowlist) - schema.prisma has no
+representation for them, so Prisma's diff engine only reproduces what
+it knows about. The committed migration is hand-edited to restore every
+one of them verbatim, plus two new, analogous constraints for
+`coverWidth`/`coverHeight`. Verified:
+
+- Fresh migration (empty database) and an upgrade run against a full
+  copy of the actual populated development database both apply
+  cleanly.
+- `PRAGMA foreign_key_check` reports zero violations after the
+  migration.
+- Every existing `id`, slug, instructor ownership, publication state,
+  and timestamp survives the rebuild unchanged (row counts and spot-
+  checked values compared before/after).
+- All four category values, all three levels, the price/status
+  CHECKs, the slug unique index, and the Day 4
+  `LessonCompletion` composite-FK cross-course guarantee all still
+  hold through this schema change.
+- A negative `coverWidth`/`coverHeight` and an invalid `category` are
+  both still rejected at the database level (direct `INSERT` attempts
+  against the real migrated database, not just application-layer
+  validation).
+
+`coverKey` doubles as its own cache-busting version: replacing a cover
+always writes a brand-new key, so a previously-issued image URL can
+never resolve to different bytes later. `statusChangedAt`/
+`statusChangedById` are a **last-change marker**, not a full audit
+trail - no historical entry is fabricated for courses that existed
+before this feature shipped (both fields are simply `null` until the
+next real publication-status change). See `docs/UPLOADS.md` and
+`docs/ADMIN.md` for the full feature documentation.

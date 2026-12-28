@@ -8,14 +8,16 @@ StudyNest is a learning platform for discovering courses in
 development, design, data science and business, with registration,
 login, role-protected dashboards, full instructor course/lesson
 management, student enrolment, a lesson player with server-verified
-progress tracking, and - as of Day 5 - server-side search, combined
-filters, sorting and pagination across the course catalogue. This is
-the **Day 5** build of a 12-week internship project. **New here? Start
-with [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
+progress tracking, server-side search/filter/sort/pagination across the
+course catalogue, and - as of Day 6 - secure course cover-image uploads
+and a functional administrative workspace (user role management,
+course publication/deletion). This is the **Day 6** build of a 12-week
+internship project. **New here? Start with
+[`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1 + Day 2 + Day 3 + Day 4 + Day 5)
+## Features implemented (Day 1 + Day 2 + Day 3 + Day 4 + Day 5 + Day 6)
 
 **Day 1 — catalogue and database:**
 
@@ -125,13 +127,49 @@ with [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
   [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md) for a verified
   filtered URL.
 
-Unit, integration and Playwright end-to-end tests cover all five days;
-a GitHub Actions CI workflow runs all of them on every push, with a
+**Day 6 — secure course cover images and administration:**
+
+- Optional course cover-image upload (JPEG/PNG/WebP, 2 MiB limit),
+  validated by actual binary signature and decoded image content, not
+  file extension or declared MIME type — rejects SVGs, scripts,
+  renamed files, corrupted images, and animated input. Re-encoded
+  server-side to a static, metadata-stripped WebP (max 1200px wide,
+  never upscaled) — see [`docs/UPLOADS.md`](docs/UPLOADS.md).
+- Server-generated, unguessable storage filenames outside the public
+  webroot; images are served through an authorisation-aware route (not
+  `next/image`'s shared cache) so an unpublished course's cover is
+  never exposed to the public.
+- Consistent cover-image display — a 16:9 frame, never stretched — on
+  catalogue cards, search results, the course detail page, the student
+  and instructor dashboards, and the admin course table, with a
+  coherent branded placeholder (per category) for courses with no
+  cover.
+- A real **admin overview** (`/admin`): live counts of students,
+  instructors, administrators, courses (published/draft split), and
+  enrolments — no fabricated metrics.
+- An **admin users table** (`/admin/users`): name, email, role, joined
+  date, and a guarded role-change control — self-demotion is always
+  blocked, the platform can never lose its last administrator (verified
+  under genuine concurrent attempts, not just assumed), and an
+  instructor/student with existing courses/enrolments can't be moved
+  off that role without first resolving them. A genuine role change
+  revokes the affected user's existing sessions — see
+  [`docs/ADMIN.md`](docs/ADMIN.md).
+- An **admin courses table** (`/admin/courses`): cover thumbnail,
+  instructor, status, lesson/enrolment counts, last-updated timestamp,
+  and direct publish/unpublish/delete actions reusing the exact same
+  validated service the instructor dashboard uses — deletion requires a
+  confirmation that discloses its real consequences (lessons,
+  enrolments, completion history, cover removal).
+
+Unit, integration and Playwright end-to-end tests cover all six days; a
+GitHub Actions CI workflow runs all of them on every push, with a
 freshly generated (never hardcoded) `AUTH_SECRET` per run.
 
-Not implemented yet (by design - this is scoped to Day 5, not Day 6):
-image uploads and expanded administration. See
-[Day 1-5 scope and limitations](#day-1-5-scope-and-limitations).
+Not implemented yet (by design - this is scoped to Day 6, not Day 7):
+broader testing/error-handling/security-hardening beyond what Day 6
+directly requires. See
+[Day 1-6 scope and limitations](#day-1-6-scope-and-limitations).
 
 ## Technology stack
 
@@ -141,6 +179,7 @@ image uploads and expanded administration. See
 | Styling          | Tailwind CSS v4                                              |
 | Motion           | `motion` (Framer Motion's successor package)                 |
 | Database         | SQLite via Prisma ORM 7 (`@prisma/adapter-better-sqlite3`)   |
+| Image processing | `sharp` (validation, resizing, re-encoding to WebP)          |
 | Validation       | Zod                                                          |
 | Password hashing | bcryptjs, async, cost-11 (see `docs/AUTH.md` for benchmarks) |
 | Testing          | Vitest (unit/integration), Playwright (e2e)                  |
@@ -245,7 +284,10 @@ npm run start   # run the production build
 Full reference for every endpoint — request/response shapes, status
 codes, the CSRF/Origin policy, role and ownership rules, and a
 reproducible reviewer workflow for calling protected endpoints from a
-script — is in [`docs/API.md`](docs/API.md).
+script — is in [`docs/API.md`](docs/API.md). Cover-image upload/
+delivery is documented in full in
+[`docs/UPLOADS.md`](docs/UPLOADS.md); the administration endpoints and
+role-change policy in [`docs/ADMIN.md`](docs/ADMIN.md).
 
 ```bash
 curl http://localhost:3000/api/courses
@@ -327,7 +369,7 @@ considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
 authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
 coding conventions.
 
-## Day 1-5 scope and limitations
+## Day 1-6 scope and limitations
 
 **Implemented:** database schema + migrations, seed data, registration,
 login, logout, sessions, brute-force protection, role-protected
@@ -336,21 +378,28 @@ delete, publish/unpublish, reorder) with server-side validation and
 ownership/role enforcement, student enrolment (free and paid, no real
 payment collection), a lesson player with previous/next navigation and
 mark-complete/incomplete, server-derived progress tracking kept
-consistent across the dashboard, course page, and player, and course
+consistent across the dashboard, course page, and player, course
 discovery (search, category/level filters, sorting, pagination) backed
-entirely by server-side database queries — see `docs/AUTH.md` §19 and
-`docs/API.md` for the full, current list of known limitations (e.g. no
-email verification, no password reset, no IP-based throttling, no
-locale-aware title-sort collation).
+entirely by server-side database queries, validated course cover-image
+upload/replace/remove with consistent display everywhere a course
+appears, and a functional administrative workspace (overview, users
+with guarded role changes, courses with publish/unpublish/delete) — see
+`docs/AUTH.md` §19, `docs/API.md`, `docs/UPLOADS.md`, and
+`docs/ADMIN.md` for the full, current list of known limitations (e.g.
+no email verification, no password reset, no locale-aware title-sort
+collation, cover storage is local-filesystem-only and not
+deployment-persistent, no general user-account deletion, no orphan
+cover-file cleanup job).
 
 **Not implemented** — and nothing fakes them: payments of any kind
 (enrolment is always instant and free of real payment collection,
 regardless of a course's listed price), administrator-authored courses
 (admins manage existing instructor-authored courses, but don't create
 new ones under their own session — see `docs/API.md` §14 for why), and
-image uploads/expanded administration (explicitly scoped to Day 6, not
-implemented early). Non-enrolled students and guests see lesson titles
-only, never lesson content or a real video.
+broader testing/error-handling/security hardening beyond what Day 6
+directly requires (explicitly scoped to Day 7, not implemented early).
+Non-enrolled students and guests see lesson titles only, never lesson
+content or a real video.
 
 ## Credits
 

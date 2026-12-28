@@ -1,11 +1,44 @@
 # StudyNest reviewer guide
 
 A focused walkthrough for verifying StudyNest - currently through
-**Day 5** (course discovery: search, filters, sorting, pagination) -
-without needing to read the source first. For full technical reference
-see `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, and
-`docs/ARCHITECTURE.md`. Screenshots referenced below live in
-`docs/screenshots/`.
+**Day 6** (secure course cover images and an admin panel) - without
+needing to read the source first. For full technical reference see
+`docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, `docs/UPLOADS.md`,
+`docs/ADMIN.md`, and `docs/ARCHITECTURE.md`. Screenshots referenced
+below live in `docs/screenshots/`.
+
+## What Day 6 adds
+
+- **Optional course cover images.** JPEG/PNG/WebP only, 2,097,152
+  bytes (2 MiB) max, verified by binary signature and then by actually
+  decoding the file - not by trusting the extension or declared MIME
+  type. Every accepted image is re-encoded to WebP, auto-oriented,
+  proportionally resized (never upscaled) to at most 1200px wide, and
+  stripped of EXIF/metadata before it's ever stored. See
+  `docs/UPLOADS.md` for the exact validation pipeline.
+- **A branded, category-aware placeholder** for any course without a
+  cover - never a generic grey box - so the catalogue, course page,
+  dashboards and admin table all look finished regardless of whether
+  an instructor has uploaded an image yet.
+- **An admin panel** (`/admin`, `/admin/users`, `/admin/courses`) with
+  real database-backed counts, a users table with functional role
+  changes (self-demotion and last-administrator removal are both
+  blocked), and a courses table with publish/unpublish/delete actions
+  that reuse the exact same service logic the instructor dashboard
+  already uses - not a second, parallel implementation.
+- **Session revocation on a genuine role change** - a demoted user's
+  existing sessions are revoked in the same database transaction as
+  the role change, so they can't keep using their old permissions in
+  an already-open tab.
+- **Four of the 21 seeded courses ship with an original, fictional
+  cover image** (hand-authored abstract compositions, never
+  downloaded or copyrighted) so a reviewer sees both states - with
+  cover and placeholder - without uploading anything first.
+
+**One verified filtered browser URL relevant to Day 6** (open this
+directly): `http://localhost:3000/courses/python-for-data-analysis` -
+shows "Python for Data Analysis" with its seeded cover image in the
+16:9 frame at the top of the page.
 
 ## What Day 5 adds
 
@@ -70,6 +103,71 @@ pagination demo with the Business/Beginner filter, which only ever has
 the unfiltered catalogue instead, where a second page is guaranteed to
 exist.
 
+## Day 6 walkthrough
+
+**6a. Instructor cover upload**
+
+1. Sign in as the instructor (`hannah.whitfield@example.com`) and open
+   `/dashboard/courses/building-responsive-interfaces/edit` - a course
+   that has no seeded cover.
+2. In the new **Cover image** section, try uploading a non-image file
+   (for example a `.txt` file) - a clear inline error appears
+   immediately, no course data is lost, and nothing is saved.
+3. Choose a real JPEG/PNG/WebP file under 2 MiB - a preview appears
+   immediately, before anything is sent to the server. Click **Save
+   cover** - a success message appears and the preview becomes the
+   saved cover.
+4. Reload the page - the cover persists (it's stored server-side, not
+   just in local component state).
+5. Click **Remove cover** - a confirmation is required, then the
+   section returns to its empty, no-cover state and the course falls
+   back to its category placeholder everywhere it's shown.
+
+**6b. Student browsing with covers and placeholders**
+
+1. Sign in as a student (`olivia.bennett@example.com`) and open the
+   homepage. Courses with a seeded cover (e.g. "Modern JavaScript
+   Foundations", "Python for Data Analysis") show their real image;
+   courses without one show the category-tinted placeholder icon -
+   never a broken image or a blank card.
+2. Open `/courses/python-for-data-analysis` - the same cover appears
+   in a consistent 16:9 frame at the top of the page.
+3. Open `/dashboard/learning` - any enrolled course with a cover shows
+   it on its dashboard card too, the same image, not a re-fetched or
+   differently-cropped one.
+4. Try opening an instructor's **draft** course's cover image URL
+   directly (copy the image `src` from a published course and swap in
+   a draft course's slug/key) - it does not resolve for a student; a
+   draft's cover is only visible to its owning instructor or an admin.
+
+**6c. Admin overview, users, and course management**
+
+1. Sign in as the administrator (`admin@studynest.example`) and open
+   `/admin`. The overview shows real counts - total users (split by
+   student/instructor/admin), total courses (split by
+   published/draft), and total enrolments - no fabricated revenue or
+   growth metrics.
+2. Open `/admin/users`. Every user's name, email, role, and joined
+   date are listed; the administrator's own row is clearly marked and
+   has no role-change control (self-demotion is blocked at the UI and
+   the server).
+3. Change a student account's role to Instructor using the row
+   control - a confirmation is required, then a clear success message
+   appears and the table reflects the new role without a full page
+   reload being necessary to trust it.
+4. Open `/admin/courses`. Each row shows a cover thumbnail (or
+   placeholder), title, owning instructor, category, status, lesson
+   count, enrolment count, and a last-updated timestamp.
+5. Unpublish a currently-published course that belongs to Hannah
+   (not the admin) - the admin can do this despite not owning the
+   course, because the action is admin-authorised, not
+   ownership-authorised. Publish it again to restore the original
+   state before continuing.
+6. Click **Delete** on a course with lessons and enrolments - the
+   confirmation explicitly names the course and states that its
+   lessons, enrolments, and learning progress will be removed, not a
+   generic "are you sure?". Cancel it - nothing happens.
+
 ## What Day 4 adds
 
 - Students enrol in published courses (free or paid - no real payment
@@ -131,7 +229,10 @@ These are fictional, local-evaluation-only credentials - see
 | Administrator                                                                                       | `admin@studynest.example`      | `StudyNestAdmin123!` |
 
 Verified directly against `prisma/seed.ts` before writing this guide,
-not assumed from an earlier day's notes.
+not assumed from an earlier day's notes - including for this Day 6
+revision, where the admin account (seeded as "Ava Sinclair") and all
+four student/instructor accounts above were re-confirmed against the
+current seed script rather than carried forward unchecked.
 
 ## 3. Core walkthrough
 
@@ -223,8 +324,29 @@ player should all remain usable with no horizontal scrolling.
 - `tests/e2e/catalogue.spec.ts` - the Day 5 discovery walkthrough above,
   browser-driven (Desktop Chrome + Mobile Safari), including debounce,
   URL state, and Back/Forward.
-- `docs/API.md` §10/§15-18, `docs/DATABASE.md` ("Day 4"/"Day 5"
-  sections), `docs/AUTH.md` §22 - full technical reference.
+- `tests/integration/image-processing.test.ts` - the signature/decode
+  validation pipeline: valid JPEG/PNG/WebP, empty/oversized/malformed
+  /corrupted files, signature-MIME mismatches, renamed HTML/script
+  files, rejected SVG, rejected animated WebP, excessive decoded
+  dimensions, and confirmation that re-encoding strips metadata.
+- `tests/integration/cover-storage.test.ts` - safe filename generation,
+  path-traversal/absolute-path rejection, exclusive (non-overwriting)
+  file creation, and best-effort delete behaviour.
+- `tests/integration/course-cover-service.test.ts` - the full
+  upload/replace/remove lifecycle against a real database and an
+  isolated temporary storage directory, including that a failed
+  replacement preserves the previous valid cover.
+- `tests/integration/admin-role-service.test.ts` - admin-only role
+  changes, self-demotion and last-administrator protection (including
+  a genuine concurrent-reciprocal-demotion test), and session
+  revocation on a real role change.
+- `tests/e2e/admin-and-covers.spec.ts` - the Day 6 walkthrough above,
+  browser-driven (Desktop Chrome + Mobile Safari): instructor upload/
+  replace/invalid-file/remove, student browsing and draft-image
+  protection, and admin overview/role-change/publish/unpublish/delete.
+- `docs/API.md` §10/§15-19, `docs/DATABASE.md` ("Day 4"-"Day 6"
+  sections), `docs/AUTH.md` §22-23, `docs/UPLOADS.md`, `docs/ADMIN.md`
+  - full technical reference.
 
 Run everything:
 
@@ -240,15 +362,27 @@ npm run audit-submission   # security/forbidden-file scan - see docs/QA_REPORT.m
 
 - No real payment collection exists for any course, regardless of its
   listed price - this is explicit, by design, not a gap.
-- Image uploads and expanded administration are Day 6 scope and are
-  not implemented here.
-- Title sorting uses SQLite's default BINARY collation (ASCII
-  uppercase sorts before lowercase) - every seeded title is
-  conventionally capitalised, so this is not visible in practice, but
-  it is not a locale-aware collation.
-- Search does not claim full Unicode case-folding - only SQLite's
-  default ASCII case-insensitive `LIKE` behaviour, verified and
-  documented, not assumed.
+- Title sorting uses SQLite's default BINARY collation for anything
+  the new `NOCASE` collation doesn't cover, and search does not claim
+  full Unicode case-folding - only SQLite's default ASCII
+  case-insensitive behaviour, verified and documented, not assumed.
 - The legacy `Enrollment.progress` backfill for the seeded fictional
   dataset is a deterministic, explicitly-synthetic approximation, not
   recovered historical activity - see `docs/DATABASE.md`.
+- Cover images are stored on local disk outside the webroot, not in a
+  persistent object store - on a deployment platform with an
+  ephemeral or read-only filesystem, uploaded covers would not survive
+  a redeploy. See `docs/UPLOADS.md` "Storage location and
+  limitations."
+- There is no scheduled job to delete orphaned cover files (a file
+  written just before a crash with no matching database reference) -
+  the upload sequence is designed so this is rare and always
+  harmless-but-unused disk space, never a dangling reference, and
+  `docs/UPLOADS.md` documents the manual cleanup procedure.
+- General user-account deletion is not implemented - the brief asks
+  for protection against self-deletion mistakes, not a deletion
+  feature, so none was added. See `docs/ADMIN.md` "Account-deletion
+  scope."
+- Explicit publication-status attribution (who changed a course's
+  status, and when) is recorded going forward from Day 6 only - it is
+  never fabricated for courses published before this feature existed.

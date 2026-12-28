@@ -99,26 +99,30 @@ error omits it.
 
 ### Error codes
 
-| Code               | HTTP status | Meaning                                                                                                                                                     |
-| ------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VALIDATION_ERROR` | 400         | Input failed Zod validation - see `fieldErrors`.                                                                                                            |
-| `INVALID_REQUEST`  | 400         | Malformed JSON, wrong Content-Type, body too large, or a structurally invalid request (e.g. a reorder list that doesn't match the course's actual lessons). |
-| `UNAUTHENTICATED`  | 401         | No valid session cookie.                                                                                                                                    |
-| `FORBIDDEN`        | 403         | Authenticated, but the wrong role, not the resource's owner, or a rejected cross-origin/missing-Origin mutation.                                            |
-| `COURSE_NOT_FOUND` | 404         | The course doesn't exist, **or** it's a draft this actor isn't allowed to see (these are deliberately indistinguishable - see §6).                          |
-| `LESSON_NOT_FOUND` | 404         | The lesson doesn't exist in the specified course (including a real lesson id that belongs to a _different_ course).                                         |
-| `CONFLICT`         | 409         | The resource changed or was removed between an authorization check and the write that depended on it.                                                       |
-| `INTERNAL_ERROR`   | 500         | An unexpected server failure. Never contains a stack trace, SQL, or any internal detail - logged server-side, generic message to the client.                |
+| Code                     | HTTP status | Meaning                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`       | 400         | Input failed Zod validation - see `fieldErrors`.                                                                                                                                                                                                        |
+| `INVALID_REQUEST`        | 400         | Malformed JSON, wrong Content-Type, body too large, or a structurally invalid request (e.g. a reorder list that doesn't match the course's actual lessons).                                                                                             |
+| `UNAUTHENTICATED`        | 401         | No valid session cookie.                                                                                                                                                                                                                                |
+| `FORBIDDEN`              | 403         | Authenticated, but the wrong role, not the resource's owner, or a rejected cross-origin/missing-Origin mutation.                                                                                                                                        |
+| `COURSE_NOT_FOUND`       | 404         | The course doesn't exist, **or** it's a draft this actor isn't allowed to see (these are deliberately indistinguishable - see §6).                                                                                                                      |
+| `LESSON_NOT_FOUND`       | 404         | The lesson doesn't exist in the specified course (including a real lesson id that belongs to a _different_ course).                                                                                                                                     |
+| `NOT_FOUND`              | 404         | Day 6: a generic "not found" for non-course resources - currently only the cover-image delivery route (see §19), which deliberately avoids `COURSE_NOT_FOUND`'s course-specific wording for an image that may be missing for several different reasons. |
+| `CONFLICT`               | 409         | The resource changed or was removed between an authorization check and the write that depended on it; Day 6 also uses this for a blocked role transition (last administrator, or an incompatible instructor/student relationship - see §20).            |
+| `PAYLOAD_TOO_LARGE`      | 413         | Day 6: an uploaded cover image (or the enclosing multipart request) exceeds the documented size ceiling.                                                                                                                                                |
+| `UNSUPPORTED_MEDIA_TYPE` | 415         | Day 6: the uploaded file's signature, decoded format, or frame count isn't an accepted static JPEG/PNG/WebP image.                                                                                                                                      |
+| `INTERNAL_ERROR`         | 500         | An unexpected server failure. Never contains a stack trace, SQL, or any internal detail - logged server-side, generic message to the client.                                                                                                            |
 
 ### HTTP status codes used
 
-`200` (read/update/delete/reorder/publish success), `201` (created),
-`400`, `401`, `403`, `404`, `409`, `500`. Deletion returns `200` with a
-small confirmation body (`{ "slug": "..." }` or `{ "lessonId": "..." }`),
-not `204` - chosen for symmetry with every other endpoint's
-`{success,data}` envelope, and consistently tested as such (never a
-bare `200` masking a failed operation - a failure is always a
-`success:false` body with a 4xx/5xx status).
+`200` (read/update/delete/reorder/publish/role-change success), `201`
+(created), `400`, `401`, `403`, `404`, `409`, `413`, `415`, `500`.
+Deletion returns `200` with a small confirmation body
+(`{ "slug": "..." }` or `{ "lessonId": "..." }`), not `204` - chosen
+for symmetry with every other endpoint's `{success,data}` envelope, and
+consistently tested as such (never a bare `200` masking a failed
+operation - a failure is always a `success:false` body with a
+4xx/5xx status).
 
 ## 6. Role and ownership policy
 
@@ -463,7 +467,8 @@ curl "http://localhost:3000/api/courses?search=python&category=DATA_SCIENCE&leve
         "priceCents": 5400,
         "instructorName": "Hannah Whitfield",
         "lessonCount": 5,
-        "createdAt": "2026-12-20T07:46:28.382Z"
+        "createdAt": "2026-12-20T07:46:28.382Z",
+        "cover": { "key": "a1b2c3d4-...-....webp", "width": 1200, "height": 675 }
       }
     ],
     "pagination": {
@@ -482,6 +487,13 @@ The equivalent browser URL,
 `http://localhost:3000/?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc`,
 renders the identical single result on the homepage (both verified
 directly against the seeded dataset while writing this section).
+
+**Day 6**: `cover` is `null` for a course with no cover image set -
+render the branded placeholder, not an error or a broken image. When
+present, build the actual image URL as
+`/api/courses/{slug}/cover/{cover.key}` (§18) - `key` is a storage
+identifier, never a URL by itself, and doubles as its own cache-busting
+version (a replacement always gets a brand-new key).
 
 | Status | Code              | When                                                                  |
 | ------ | ----------------- | --------------------------------------------------------------------- |
@@ -1263,9 +1275,127 @@ public by definition). The fourth category, `BUSINESS`, is a Day 5
 addition - see `docs/DATABASE.md` "Day 5: BUSINESS category migration"
 for the database-level change this required.
 
-## 18. Day 6 readiness
+## 18. Day 6: course cover images and administration (implemented)
 
-Image uploads and expanded administration are explicitly **not**
-implemented here - Day 5 is scoped to search, filters, sorting and
-pagination only, per the brief's own instruction not to implement
-Day 6 prematurely.
+Day 6 adds secure course cover-image management and a functional
+administrative workspace. Full design rationale lives in
+`docs/UPLOADS.md` and `docs/ADMIN.md`; this section documents the
+actual request/response contracts.
+
+### `POST /api/courses/[slug]/cover`
+
+Uploads or replaces the owned (or, for admins, any) course's cover
+image.
+
+- **Access**: the owning instructor or an administrator (same ownership
+  policy as every other course write - §6).
+- **Request**: `multipart/form-data` with one file field named `cover`.
+- **Limits**: 2,097,152 bytes (2 MiB) exact, JPEG/PNG/WebP only,
+  verified by binary signature and actual decode, not file extension or
+  declared `Content-Type` - see `docs/UPLOADS.md` for the full
+  validation pipeline. The request body is read with a hard byte
+  ceiling enforced while streaming, not only via `Content-Length`.
+- **Response**: `200` with `{ "cover": { "key": "...", "width": 1200,
+"height": 675 } }`.
+
+```bash
+curl -X POST http://localhost:3000/api/courses/python-for-data-analysis/cover \
+  -H "Origin: http://localhost:3000" \
+  -b cookies.txt \
+  -F "cover=@./cover.webp"
+```
+
+| Condition                                    | Result                                                |
+| -------------------------------------------- | ----------------------------------------------------- |
+| No `cover` field, or more than one           | `400 INVALID_REQUEST`                                 |
+| Wrong Content-Type (not multipart/form-data) | `400 INVALID_REQUEST`                                 |
+| Empty file                                   | `400 INVALID_REQUEST`                                 |
+| File (or request body) over the size ceiling | `413 PAYLOAD_TOO_LARGE`                               |
+| Not a recognised JPEG/PNG/WebP signature     | `415 UNSUPPORTED_MEDIA_TYPE`                          |
+| Signature/decoded-format mismatch            | `415 UNSUPPORTED_MEDIA_TYPE`                          |
+| Animated/multi-frame image                   | `415 UNSUPPORTED_MEDIA_TYPE`                          |
+| Decoded dimensions exceed 16 megapixels      | `400 INVALID_REQUEST`                                 |
+| Corrupted/truncated image data               | `400 INVALID_REQUEST`                                 |
+| Non-owning instructor                        | `403 FORBIDDEN`                                       |
+| Nonexistent course slug                      | `404 COURSE_NOT_FOUND`                                |
+| Course deleted/reassigned concurrently       | `409 CONFLICT` (the newly-written file is cleaned up) |
+
+### `DELETE /api/courses/[slug]/cover`
+
+Removes the owned (or, for admins, any) course's cover, restoring the
+branded placeholder. A no-op (not an error) when the course already has
+no cover. Same ownership policy as above. Returns `200` with
+`{ "removed": true }`.
+
+### `GET /api/courses/[slug]/cover/[key]`
+
+Serves the processed cover image itself.
+
+- Verifies `key` matches the course's current `coverKey` exactly.
+- Enforces the course's current publication visibility (§7): published
+  covers are public; a draft's cover is visible only to its owner or an
+  administrator.
+- Every failure - wrong key, no cover set, nonexistent course,
+  unauthorised draft access - is the same concealing `404 NOT_FOUND`.
+- `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`.
+- `Cache-Control: public, max-age=31536000, immutable` for a published
+  course's cover (the key is itself a version - safe to cache
+  indefinitely); `private, no-store` for an authorised draft preview.
+
+### `GET /api/admin/users`
+
+Every user on the platform - `{ "users": [{ "id", "name", "email",
+"role", "createdAt" }] }`. Never `passwordHash`, session tokens, or
+login-attempt internals. **Access**: `ADMIN` only (`403 FORBIDDEN`
+otherwise, `401 UNAUTHENTICATED` if not signed in).
+
+### `PATCH /api/admin/users/[userId]/role`
+
+Changes a user's role. **Access**: `ADMIN` only, re-checked against the
+database at the moment of the call, not just the caller's session
+snapshot.
+
+```bash
+curl -X PATCH http://localhost:3000/api/admin/users/<id>/role \
+  -H "Origin: http://localhost:3000" -H "Content-Type: application/json" \
+  -b cookies.txt -d '{"role":"INSTRUCTOR"}'
+```
+
+| Condition                                                 | Result                                                                                    |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Caller not signed in                                      | `401 UNAUTHENTICATED`                                                                     |
+| Caller signed in but not currently `ADMIN`                | `403 FORBIDDEN`                                                                           |
+| `role` missing/invalid, or an unexpected extra field      | `400 VALIDATION_ERROR`                                                                    |
+| Target user does not exist                                | `404 NOT_FOUND`                                                                           |
+| Target is the caller themself                             | `403 FORBIDDEN`                                                                           |
+| Requested role equals the target's current role           | `200` (no-op; no write, no session revocation)                                            |
+| Target is an `INSTRUCTOR` who still owns a course         | `409 CONFLICT`                                                                            |
+| Target is a `STUDENT` with an active enrolment            | `409 CONFLICT`                                                                            |
+| Target is the platform's last `ADMIN`                     | `409 CONFLICT`                                                                            |
+| Target's role changed concurrently since it was last read | `409 CONFLICT`                                                                            |
+| A genuine, permitted change                               | `200` with `{ "user": {...} }`; every existing session belonging to the target is revoked |
+
+See `docs/ADMIN.md` for the full guard sequence and its rationale.
+
+### `GET /api/admin/courses` (extended)
+
+Unchanged endpoint, extended response fields: each course now also
+includes `cover` (`{key,width,height}` or `null`), `updatedAt`,
+`statusChangedAt`, and `statusChangedByName` (the display name of
+whoever most recently changed its publication status, or `null` if it
+never has been through this attribution path).
+
+### `PATCH /api/courses/[slug]/publication` and `DELETE /api/courses/[slug]` (extended)
+
+Unchanged contracts (§12), with one addition: a successful publication
+change now also records `statusChangedAt`/`statusChangedById` from the
+verified actor; a successful deletion now also best-effort removes the
+course's cover file (§`UPLOADS.md`).
+
+---
+
+## 19. Day 7 readiness
+
+Broader testing, error handling, and security hardening beyond what
+Day 6 directly requires are explicitly **not** undertaken here, per the
+brief's own instruction not to initiate a premature Day 7 refactor.

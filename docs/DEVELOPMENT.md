@@ -129,6 +129,29 @@ npm run dev
   not `error.meta.target`) — verify empirically against the actual
   adapter in use before branching on `error.meta` shape, as
   `course-service.ts`'s slug-retry logic does.
+- **Media processing stays server-only and Node-runtime-only.**
+  `src/server/media/` (`image-processing.ts`, `cover-storage.ts`) is
+  never imported from a Client Component, and every route that touches
+  it declares `export const runtime = "nodejs"` explicitly - `sharp`
+  and filesystem access are both incompatible with the Edge runtime.
+- **An admin-specific action must re-check the role itself, even when
+  the underlying service already tolerates a broader actor.**
+  `setCoursePublication`/`deleteCourse` already permit an owning
+  instructor via `assertCanManageCourse`'s ownership fallback; the
+  admin-only action wrappers in
+  `src/app/(site)/admin/courses/actions.ts` call
+  `requireRole(Role.ADMIN)` explicitly anyway, so that fallback can
+  never let a non-admin reach the admin action surface just by owning
+  the resource named in the request.
+- **A client-side pre-check is a usability improvement, never the
+  security boundary, and must not be stricter than what real browsers
+  actually produce.** `CourseCoverUpload`'s file-type check treats an
+  empty `file.type` as "ask the server" (falling back to the filename
+  extension) rather than an immediate rejection - found because WebKit
+  does not reliably populate `type` for a `.webp` `File` set
+  programmatically, which falsely blocked a genuinely valid upload
+  before this was fixed. Verify a client-side guard against a real
+  cross-browser Playwright run before trusting it, not just Chromium.
 
 ## Design system
 
@@ -196,6 +219,18 @@ see `docs/DATABASE.md` "Day 4: legacy progress migration" before
 changing anything in `prisma/seed.ts`'s completion-backfill logic; a
 naive "zero completions" check there would silently restore progress
 a student (or a reviewer) deliberately cleared.
+
+It also installs one approved sample cover image (from
+`prisma/fixtures/course-covers/`) onto four specific seed courses, but
+only the moment each is first created — see `docs/UPLOADS.md` "Sample
+fixtures and seed initialisation" before changing the `coverFixture`
+backfill logic; the same "never re-apply to an existing row" rule
+applies.
+
+```bash
+node scripts/generate-cover-fixtures.mjs   # regenerate the four sample cover images (rarely needed)
+npx tsx scripts/verify-cover-fixtures.mjs  # confirm they pass the real upload-validation pipeline
+```
 
 ## Commit conventions
 
