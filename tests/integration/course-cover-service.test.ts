@@ -1,4 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { mkdtemp, rm, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -210,5 +219,188 @@ describe("course-cover-service", () => {
     expect(files).not.toContain(cover.key);
     const row = await setupClient.course.findUnique({ where: { slug: courseSlug } });
     expect(row).toBeNull();
+  });
+
+  describe("concurrent-replacement and failed-write cleanup (independent review follow-up)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("two concurrent replacements of the same course leave no orphan - the loser's own new file is cleaned up, not the shared old one twice", async () => {
+      const { cover: initial } = await uploadCourseCover(
+        ownerActor,
+        courseSlug,
+        await makeJpeg(300, 200),
+      );
+      // `storageDir` is shared across every test in this file, and
+      // earlier tests deliberately leave their own uploaded file present
+      // (they're testing "the file exists", not cleaning up afterward) -
+      // scope this test's orphan check to the delta it itself creates,
+      // not the whole directory's accumulated history.
+      const filesBeforeRace = new Set(await readdir(storageDir));
+
+      const results = await Promise.allSettled([
+        uploadCourseCover(ownerActor, courseSlug, await makeJpeg(400, 300)),
+        uploadCourseCover(ownerActor, courseSlug, await makeJpeg(500, 400)),
+      ]);
+
+      const fulfilledKeys = results
+        .filter((r) => r.status === "fulfilled")
+        .map((r) => r.value.cover.key);
+      // Both may succeed sequentially (SQLite's single-writer model means
+      // the second one's own fresh read sees the first's already-
+      // committed key and replaces that validly) - the property under
+      // test is that every NEW file this race created is referenced by
+      // the final row, and the row's key is one of the keys an upload
+      // call actually returned, never a stale winner nobody has.
+      const row = await setupClient.course.findUnique({ where: { slug: courseSlug } });
+      const newFilesFromRace = (await readdir(storageDir)).filter(
+        (file) => !filesBeforeRace.has(file),
+      );
+
+      expect(fulfilledKeys).toContain(row?.coverKey);
+      expect(newFilesFromRace).toContain(row?.coverKey);
+      expect(newFilesFromRace).not.toContain(initial.key);
+      // No file this race created is left unreferenced - every one of
+      // them is either the current row's key or one an upload call
+      // actually returned, never the losing attempt's orphaned write.
+      for (const file of newFilesFromRace) {
+        expect([row?.coverKey, ...fulfilledKeys]).toContain(file);
+      }
+    });
+
+    it("a thrown exception during the database write cleans up the just-written file instead of orphaning it", async () => {
+      const { courseRepository } =
+        await import("@/server/repositories/course-repository");
+      const filesBefore = await readdir(storageDir);
+
+      vi.spyOn(courseRepository, "updateCoverIfCurrentKeyMatches").mockRejectedValueOnce(
+        new Error("simulated database failure"),
+      );
+
+      await expect(
+        uploadCourseCover(ownerActor, courseSlug, await makeJpeg()),
+      ).rejects.toThrow("simulated database failure");
+
+      const filesAfter = await readdir(storageDir);
+      expect(filesAfter).toEqual(filesBefore);
+      const row = await setupClient.course.findUnique({ where: { slug: courseSlug } });
+      expect(row?.coverKey).toBeNull();
+    });
+
+    it("removing a cover that a concurrent replacement already changed is rejected, and the replacement's new file survives", async () => {
+      await uploadCourseCover(ownerActor, courseSlug, await makeJpeg(300, 200));
+      const course = await setupClient.course.findUnique({ where: { slug: courseSlug } });
+      const staleKey = course!.coverKey!;
+
+      // Simulate "removeCourseCover read the course, then a concurrent
+      // replacement committed" by replacing it for real before the
+      // removal's own conditional update runs.
+      const { cover: replaced } = await uploadCourseCover(
+        ownerActor,
+        courseSlug,
+        await makeJpeg(500, 400),
+      );
+      expect(replaced.key).not.toBe(staleKey);
+
+      const { courseRepository } =
+        await import("@/server/repositories/course-repository");
+      const realUpdate =
+        courseRepository.updateCoverIfCurrentKeyMatches.bind(courseRepository);
+      const spy = vi
+        .spyOn(courseRepository, "updateCoverIfCurrentKeyMatches")
+        .mockImplementationOnce(async (courseId, scopeInstructorId) =>
+          // Force the exact race: condition the call on the STALE key,
+          // as if `removeCourseCover` had read the course before the
+          // replacement above ever happened.
+          realUpdate(courseId, scopeInstructorId, staleKey, {
+            coverKey: null,
+            coverWidth: null,
+            coverHeight: null,
+          }),
+        );
+
+      await expect(removeCourseCover(ownerActor, courseSlug)).rejects.toMatchObject({
+        status: 409,
+      });
+      spy.mockRestore();
+
+      const row = await setupClient.course.findUnique({ where: { slug: courseSlug } });
+      expect(row?.coverKey).toBe(replaced.key);
+      const files = await readdir(storageDir);
+      expect(files).toContain(replaced.key);
+    });
+  });
+
+  describe("attachProcessedCoverToNewCourse (course-creation upload)", () => {
+    let attachProcessedCoverToNewCourse: (typeof import("@/server/services/course-cover-service"))["attachProcessedCoverToNewCourse"];
+    let processUploadedCoverImage: (typeof import("@/server/media/image-processing"))["processUploadedCoverImage"];
+
+    beforeAll(async () => {
+      ({ attachProcessedCoverToNewCourse } =
+        await import("@/server/services/course-cover-service"));
+      ({ processUploadedCoverImage } = await import("@/server/media/image-processing"));
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("attaches an already-processed image to a freshly created course", async () => {
+      const course = await setupClient.course.findUniqueOrThrow({
+        where: { slug: courseSlug },
+      });
+      const processed = await processUploadedCoverImage(await makeJpeg());
+      const result = await attachProcessedCoverToNewCourse(
+        course.id,
+        ownerActor.id,
+        processed,
+      );
+
+      expect(result).not.toBeNull();
+      const row = await setupClient.course.findUnique({ where: { slug: courseSlug } });
+      expect(row?.coverKey).toBe(result?.key);
+      const files = await readdir(storageDir);
+      expect(files).toContain(result?.key);
+    });
+
+    it("returns null and writes no orphan file when the target course no longer exists", async () => {
+      const processed = await processUploadedCoverImage(await makeJpeg());
+      const filesBefore = await readdir(storageDir);
+
+      const result = await attachProcessedCoverToNewCourse(
+        "nonexistent-course-id",
+        ownerActor.id,
+        processed,
+      );
+
+      expect(result).toBeNull();
+      const filesAfter = await readdir(storageDir);
+      expect(filesAfter).toEqual(filesBefore);
+    });
+
+    it("returns null (without throwing) when the database write itself throws", async () => {
+      const { courseRepository } =
+        await import("@/server/repositories/course-repository");
+      const course = await setupClient.course.findUniqueOrThrow({
+        where: { slug: courseSlug },
+      });
+      const processed = await processUploadedCoverImage(await makeJpeg());
+      const filesBefore = await readdir(storageDir);
+
+      vi.spyOn(courseRepository, "updateCoverIfCurrentKeyMatches").mockRejectedValueOnce(
+        new Error("simulated database failure"),
+      );
+
+      const result = await attachProcessedCoverToNewCourse(
+        course.id,
+        ownerActor.id,
+        processed,
+      );
+
+      expect(result).toBeNull();
+      const filesAfter = await readdir(storageDir);
+      expect(filesAfter).toEqual(filesBefore);
+    });
   });
 });

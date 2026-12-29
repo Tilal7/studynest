@@ -1,4 +1,6 @@
 import path from "node:path";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import { test, expect, type Page } from "@playwright/test";
 
 /**
@@ -135,6 +137,148 @@ test.describe("Instructor cover upload journey", () => {
     await expect(page.getByText("Cover image removed.")).toBeVisible();
     await page.reload();
     await expect(page.locator(`img[src^="/api/courses/${slug}/cover/"]`)).toHaveCount(0);
+  });
+});
+
+test.describe("Cover upload during course creation", () => {
+  test("choosing a valid cover on the create form attaches it immediately - no separate upload step needed", async ({
+    page,
+  }) => {
+    await registerInstructor(page, "create-with-cover");
+    const title = `Created With Cover ${Date.now()}`;
+
+    await page.getByRole("link", { name: "Create course" }).click();
+    await page.waitForURL("**/dashboard/courses/new");
+    await page.getByLabel("Course title").fill(title);
+    await page
+      .getByLabel("Description")
+      .fill("A disposable course created with a cover in one step.");
+    await page.getByLabel("Price (USD)").fill("25.00");
+
+    await page.getByLabel("Choose image").setInputFiles(VALID_COVER);
+    // The local preview appears before the course is ever created.
+    await expect(page.locator('img[alt=""]').first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Create draft course" }).click();
+    await page.waitForURL("**/dashboard/courses/*/edit*");
+    const slugMatch = page.url().match(/courses\/([^/]+)\/edit/);
+    const slug = slugMatch?.[1];
+    expect(slug).toBeTruthy();
+
+    // The cover is already attached - served from the real delivery
+    // route, not still sitting as an unsaved local preview - with no
+    // separate "Save cover" click required.
+    await expect(page.locator(`img[src^="/api/courses/${slug}/cover/"]`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose replacement" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove cover" })).toBeVisible();
+  });
+
+  test("creating a course with no cover still works exactly as before", async ({
+    page,
+  }) => {
+    await registerInstructor(page, "create-no-cover");
+    const title = `Created Without Cover ${Date.now()}`;
+
+    await page.goto("/dashboard/courses/new");
+    await page.getByLabel("Course title").fill(title);
+    await page
+      .getByLabel("Description")
+      .fill("A disposable course created with no cover at all.");
+    await page.getByLabel("Price (USD)").fill("15.00");
+    await page.getByRole("button", { name: "Create draft course" }).click();
+
+    await page.waitForURL("**/dashboard/courses/*/edit*");
+    const slug = page.url().match(/courses\/([^/]+)\/edit/)?.[1];
+    await expect(page.locator(`img[src^="/api/courses/${slug}/cover/"]`)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Choose image" })).toBeVisible();
+  });
+
+  test("a file that passes the client's shallow check but fails real server-side decoding is rejected without creating any course", async ({
+    page,
+  }) => {
+    // The client-side check only inspects the extension/declared MIME
+    // type (see docs/UPLOADS.md's WebKit-quirk note) - a renamed text
+    // file with a `.webp` extension passes it, exactly like the
+    // dedicated signature/decode rejection already proven at the
+    // service layer (tests/integration/image-processing.test.ts). This
+    // test exercises the NEW orchestration in `createCourseAction`
+    // specifically: the image is validated BEFORE the course row is
+    // created, so a decode failure must never leave a course behind.
+    const scratchDir = mkdtempSync(path.join(os.tmpdir(), "studynest-e2e-bad-cover-"));
+    const fakeWebp = path.join(scratchDir, "not-really-an-image.webp");
+    writeFileSync(fakeWebp, "this is plain text pretending to be a webp image");
+
+    try {
+      await registerInstructor(page, "create-bad-cover");
+      const title = `Rejected Cover Course ${Date.now()}`;
+
+      await page.goto("/dashboard/courses/new");
+      await page.getByLabel("Course title").fill(title);
+      await page
+        .getByLabel("Description")
+        .fill("This course must never actually be created.");
+      await page.getByLabel("Price (USD)").fill("30.00");
+      await page.getByLabel("Choose image").setInputFiles(fakeWebp);
+      await page.getByRole("button", { name: "Create draft course" }).click();
+
+      // Stays on the create form - no course was created - with a clear
+      // error naming the cover specifically, and the other field values
+      // the instructor already entered are preserved, not discarded.
+      await expect(page).toHaveURL(/\/dashboard\/courses\/new$/);
+      await expect(page.getByLabel("Course title")).toHaveValue(title);
+      await expect(page.getByLabel("Price (USD)")).toHaveValue("30.00");
+
+      await page.goto("/dashboard/courses");
+      await expect(page.getByText(title)).toHaveCount(0);
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test.describe("Cover delivery caching and publication-dependent access", () => {
+  test("every cover response is private/no-store, and unpublishing revokes guest access to the same URL", async ({
+    page,
+    request,
+  }) => {
+    await registerInstructor(page, "cache-headers");
+    const slug = await createDraftCourse(page, `Cache Headers Course ${Date.now()}`);
+    await page.getByLabel("Choose image").setInputFiles(VALID_COVER);
+    await page.getByRole("button", { name: "Save cover" }).click();
+    await expect(page.getByText("Cover image saved.")).toBeVisible();
+    await page.reload();
+    const coverSrc = await page
+      .locator(`img[src^="/api/courses/${slug}/cover/"]`)
+      .getAttribute("src");
+    expect(coverSrc).toBeTruthy();
+
+    // Draft: the owning instructor can fetch it, and the response is
+    // never cacheable by a shared/browser cache - a draft preview must
+    // never be held by an intermediary.
+    const draftResponse = await page.request.get(coverSrc!);
+    expect(draftResponse.status()).toBe(200);
+    expect(draftResponse.headers()["cache-control"]).toBe("private, no-store");
+
+    // Publish - a guest can now fetch the exact same URL, and it is
+    // STILL private/no-store even though the course is public. This is
+    // the actual regression: a long-lived "public, immutable" policy
+    // would let a shared cache keep serving these bytes after the
+    // course is later unpublished, without ever re-contacting this
+    // route's authorisation check.
+    await page.getByRole("button", { name: "Publish" }).click();
+    await page.waitForURL(/published=1/);
+    const publishedGuestResponse = await request.get(coverSrc!);
+    expect(publishedGuestResponse.status()).toBe(200);
+    expect(publishedGuestResponse.headers()["cache-control"]).toBe("private, no-store");
+
+    // Unpublish - the same URL, from a genuinely separate unauthenticated
+    // request context, must stop resolving immediately. Because nothing
+    // upstream was allowed to cache the published response, there is no
+    // stale copy that could keep answering for this guest.
+    await page.getByRole("button", { name: "Unpublish" }).click();
+    await page.waitForURL(/published=0/);
+    const afterUnpublishResponse = await request.get(coverSrc!);
+    expect(afterUnpublishResponse.status()).toBe(404);
   });
 });
 
