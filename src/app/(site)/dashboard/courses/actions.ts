@@ -9,6 +9,11 @@ import {
   deleteCourse,
   setCoursePublication,
 } from "@/server/services/course-service";
+import { attachProcessedCoverToNewCourse } from "@/server/services/course-cover-service";
+import {
+  processUploadedCoverImage,
+  type ProcessedCoverImage,
+} from "@/server/media/image-processing";
 import {
   createLesson,
   updateLesson,
@@ -86,16 +91,57 @@ export async function createCourseAction(
     };
   }
 
+  // An optional cover, chosen in the same form (`CourseCoverField`).
+  // Validated and decoded BEFORE the course row is created - an invalid
+  // image must never silently create an unintended course. An absent
+  // or genuinely empty (no file chosen) field is "no cover", not an
+  // error.
+  const coverField = formData.get("cover");
+  let processedCover: ProcessedCoverImage | null = null;
+  if (coverField instanceof File && coverField.size > 0) {
+    try {
+      const buffer = Buffer.from(await coverField.arrayBuffer());
+      processedCover = await processUploadedCoverImage(buffer);
+    } catch (error) {
+      if (error instanceof ServiceError) {
+        return { status: "error", fieldErrors: { cover: error.message }, values };
+      }
+      throw error;
+    }
+  }
+
   const user = await getCurrentUser();
+  let course;
   try {
-    const course = await createCourse(user, parsed.data);
-    redirect(`/dashboard/courses/${course.slug}/edit?created=1`);
+    course = await createCourse(user, parsed.data);
   } catch (error) {
     if (error instanceof ServiceError) {
       return { status: "error", message: error.message, values };
     }
     throw error;
   }
+
+  // The course already exists at this point regardless of what happens
+  // below - a disk/DB problem attaching the cover must never be
+  // reported as the course itself having failed to create.
+  let coverAttachFailed = false;
+  if (processedCover) {
+    const attached = await attachProcessedCoverToNewCourse(
+      course.id,
+      course.instructorId,
+      processedCover,
+    );
+    coverAttachFailed = attached === null;
+  }
+
+  if (coverAttachFailed) {
+    redirect(
+      `/dashboard/courses/${course.slug}/edit?created=1&error=${encodeURIComponent(
+        "Your course was created, but the cover image could not be saved. Please try uploading it again below.",
+      )}`,
+    );
+  }
+  redirect(`/dashboard/courses/${course.slug}/edit?created=1`);
 }
 
 export async function updateCourseAction(

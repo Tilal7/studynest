@@ -1,5 +1,5 @@
 export type CourseFieldKey =
-  "title" | "description" | "category" | "level" | "priceCents";
+  "title" | "description" | "category" | "level" | "priceCents" | "cover";
 
 export type CourseFormState = {
   status: "idle" | "error";

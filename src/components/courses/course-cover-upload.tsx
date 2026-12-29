@@ -4,29 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Category } from "@prisma/client";
 import type { CourseCoverDTO } from "@/types/course";
 import { CategoryPlaceholder } from "./course-cover-image";
+import {
+  looksLikeAcceptedCoverImage,
+  MAX_CLIENT_COVER_BYTES,
+} from "@/lib/courses/cover-client-validation";
 import { cn } from "@/lib/cn";
-
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
-const MAX_CLIENT_BYTES = 2_097_152; // 2 MiB - mirrors the server limit; an early, friendlier check only, not the security boundary.
-
-/**
- * This is a client-side usability check only - the server performs the
- * actual signature/decode validation regardless of what this returns
- * (see `processUploadedCoverImage`). Verified empirically that some
- * browsers (WebKit, at least when a file is set programmatically) do
- * not reliably populate a WebP file's `type` as `image/webp` - an empty
- * `type` falls back to checking the filename extension instead of
- * being treated as an immediate rejection, so a genuinely valid WebP
- * upload is never falsely blocked client-side just because the
- * browser didn't report a MIME type for it.
- */
-function looksLikeAcceptedImage(file: File): boolean {
-  if (ACCEPTED_TYPES.includes(file.type)) return true;
-  if (file.type !== "") return false;
-  const lowerName = file.name.toLowerCase();
-  return ACCEPTED_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
-}
 
 type Status = "idle" | "uploading" | "removing" | "success" | "error";
 
@@ -78,7 +60,7 @@ export function CourseCoverUpload({
     setMessage(null);
     if (!file) return;
 
-    if (!looksLikeAcceptedImage(file)) {
+    if (!looksLikeAcceptedCoverImage(file)) {
       setStatus("error");
       setMessage("Only JPEG, PNG and WebP images are accepted.");
       if (inputRef.current) inputRef.current.value = "";
@@ -90,7 +72,7 @@ export function CourseCoverUpload({
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
-    if (file.size > MAX_CLIENT_BYTES) {
+    if (file.size > MAX_CLIENT_COVER_BYTES) {
       setStatus("error");
       setMessage("Images must be at most 2 MiB.");
       if (inputRef.current) inputRef.current.value = "";

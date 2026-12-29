@@ -7,6 +7,7 @@ import { TextField } from "@/components/auth/text-field";
 import { TextAreaField } from "@/components/courses/text-area-field";
 import { SelectField } from "@/components/courses/select-field";
 import { PriceField } from "@/components/courses/price-field";
+import { CourseCoverField } from "@/components/courses/course-cover-field";
 import { FormError } from "@/components/auth/form-error";
 import { SubmitButton } from "@/components/auth/submit-button";
 import { categoryOptions, levelOptions } from "@/lib/category-meta";
@@ -51,6 +52,7 @@ export function CreateCourseForm() {
         defaultValue={state.values?.price}
         error={state.fieldErrors?.priceCents}
       />
+      <CourseCoverField error={state.fieldErrors?.cover} />
       <SubmitButton pendingLabel="Creating course…">Create draft course</SubmitButton>
       <p className="text-center text-sm text-ink-muted">
         Your course starts as a draft - add lessons and publish it when it&apos;s ready.
