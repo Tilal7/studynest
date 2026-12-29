@@ -357,6 +357,40 @@ export const courseRepository = {
     });
   },
 
+  /**
+   * The same ownership-scoped update as `updateOwnedByInstructor`, but
+   * additionally guarded by the cover key the caller expects to still
+   * be current. Two concurrent cover replacements both read the same
+   * starting `coverKey` before either writes; an unconditional update
+   * would let the second one silently overwrite the first's result
+   * while both independently (and redundantly) delete the shared OLD
+   * key - never the first request's own, now-orphaned new file, since
+   * neither caller's closure ever held that value. Scoping the WHERE
+   * clause by the expected current `coverKey` makes the second write
+   * find 0 matching rows instead, so its caller can detect the conflict
+   * and clean up its own just-written file immediately rather than
+   * leaving it permanently orphaned.
+   */
+  async updateCoverIfCurrentKeyMatches(
+    courseId: string,
+    scopeInstructorId: string | null,
+    expectedCurrentCoverKey: string | null,
+    data: {
+      coverKey: string | null;
+      coverWidth: number | null;
+      coverHeight: number | null;
+    },
+  ): Promise<{ count: number }> {
+    return prisma.course.updateMany({
+      where: {
+        id: courseId,
+        ...(scopeInstructorId ? { instructorId: scopeInstructorId } : {}),
+        coverKey: expectedCurrentCoverKey,
+      },
+      data,
+    });
+  },
+
   async deleteOwnedByInstructor(
     courseId: string,
     scopeInstructorId: string | null,

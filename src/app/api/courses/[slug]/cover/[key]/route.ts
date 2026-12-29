@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   try {
     const { slug, key } = await params;
     const user = await getCurrentUser();
-    const { key: resolvedKey, isPublic } = await resolveCoverForDelivery(user, slug, key);
+    const { key: resolvedKey } = await resolveCoverForDelivery(user, slug, key);
 
     const buffer = await readCoverFile(resolvedKey);
     if (!buffer) {
@@ -36,19 +36,22 @@ export async function GET(request: Request, { params }: RouteParams) {
       throw ServiceError.notFound("Image not found.");
     }
 
+    // The storage key is itself a version - a replacement always gets a
+    // brand-new key, so a given key's BYTES never change. But a course's
+    // PUBLIC ACCESSIBILITY can change for the same key (unpublish) without
+    // a new key being minted, and a shared/browser cache honouring a long
+    // max-age would keep serving those bytes without ever re-contacting
+    // this route's authorisation check. Immutable bytes are not the same
+    // guarantee as immutable access - every response is private/no-store,
+    // for both published and draft covers, so a publication change always
+    // takes effect on the next request. This cannot retroactively revoke
+    // bytes a client already downloaded and cached before the change.
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
         "Content-Type": OUTPUT_CONTENT_TYPE,
         "X-Content-Type-Options": "nosniff",
-        // The storage key is itself a version - a replacement always
-        // gets a brand-new key, so a given key's bytes never change.
-        // Published images can be cached aggressively; draft previews
-        // (authorised owner/admin only) must never be held by a shared
-        // cache, so they're marked private and not stored at all.
-        "Cache-Control": isPublic
-          ? "public, max-age=31536000, immutable"
-          : "private, no-store",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {
