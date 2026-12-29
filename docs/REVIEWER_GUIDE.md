@@ -107,6 +107,13 @@ exist.
 
 **6a. Instructor cover upload**
 
+A cover can be added at **either** point: on `/dashboard/courses/new`
+itself (choose a file, see the preview, then **Create draft course** -
+the cover is already attached on the very next page, no separate
+upload step needed), or afterward from the course editor, below. The
+editor is also the only place to replace or remove an existing cover,
+so the rest of this walkthrough continues there.
+
 1. Sign in as the instructor (`hannah.whitfield@example.com`) and open
    `/dashboard/courses/building-responsive-interfaces/edit` - a course
    that has no seeded cover.

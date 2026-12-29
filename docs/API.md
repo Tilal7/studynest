@@ -1338,9 +1338,14 @@ Serves the processed cover image itself.
 - Every failure - wrong key, no cover set, nonexistent course,
   unauthorised draft access - is the same concealing `404 NOT_FOUND`.
 - `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`.
-- `Cache-Control: public, max-age=31536000, immutable` for a published
-  course's cover (the key is itself a version - safe to cache
-  indefinitely); `private, no-store` for an authorised draft preview.
+- `Cache-Control: private, no-store` on every response, published or
+  draft - never held by a shared or browser cache. A storage key is
+  itself a version (a replacement always mints a new one, so a given
+  key's bytes never change), but a course's _public accessibility_ can
+  change for the same key via unpublish without a new key being minted
+  - a long-lived cache entry has no way to learn that, so bytes are
+    never cached regardless of publication state. See
+    `docs/UPLOADS.md` "Cache policy."
 
 ### `GET /api/admin/users`
 

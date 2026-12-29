@@ -437,6 +437,52 @@ verified compatible with this project's Node runtime - never relied
 upon as an undeclared transitive package that could disappear on a
 future `npm install`.
 
+**Cover upload on both the creation and editor forms, one service
+layer underneath both**: `CourseCoverField` (creation form) and
+`CourseCoverUpload` (editor) are two different components for two
+genuinely different situations - a course that doesn't exist yet
+(choose-and-preview only) versus one that may already have a cover
+(the full replace/remove interface) - but both ultimately write
+through the same `course-cover-service.ts` functions, never a second
+validation/storage implementation. `createCourseAction` validates and
+fully decodes an optional cover via `processUploadedCoverImage`
+**before** calling `createCourse`, so a decode failure never creates a
+course; `attachProcessedCoverToNewCourse` then does the actual disk
+write and persistence once the course row exists, reusing
+`updateCoverIfCurrentKeyMatches` (see below) rather than a third,
+differently-guarded update path.
+
+**Cover-replacement writes are conditioned on the expected current
+`coverKey`, not just scoped by ownership** - an independent review
+after the initial Day 6 submission identified that an unconditional,
+ownership-only update let two concurrent replacements of the same
+course permanently orphan the losing request's own newly-written file
+(both read the same starting key before either wrote; the loser's own
+cleanup step only ever targeted that shared old key, never its own new
+one). `courseRepository.updateCoverIfCurrentKeyMatches` adds the
+expected current key to the update's `WHERE` clause, so the losing
+write affects zero rows and its own file is cleaned up immediately -
+see `docs/UPLOADS.md` "File replacement, removal, and database
+consistency" and `tests/integration/course-cover-service.test.ts`.
+
+**Cover delivery is always `private, no-store`, never a long-lived
+public cache entry** - the same review flagged that an earlier
+`public, max-age=31536000, immutable` policy for published covers
+conflated an immutable storage _key_ (safe - a replacement always
+mints a new one) with immutable _access_ (not safe - the same key's
+public accessibility can change via unpublish without a new key being
+minted). See `docs/UPLOADS.md` "Controlled image delivery."
+
+**Admin role changes run as one `prisma.$transaction`, not a sequence
+of independent queries** - the same review identified that the actor
+re-check, relationship checks, role update, and session revocation
+being separate round trips left two gaps: a relationship check could
+go stale against a concurrent course creation/enrolment, and a thrown
+error between the role update and session revocation could leave the
+two out of sync. See `docs/ADMIN.md` "Role-transition policy" and
+`tests/integration/admin-role-service.test.ts` ("transactional
+atomicity").
+
 ## 16. Future scalability considerations
 
 - **SQLite → PostgreSQL**: swap `datasource { provider = "sqlite" }` for

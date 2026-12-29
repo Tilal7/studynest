@@ -46,7 +46,28 @@ regardless of what the client displayed.
 
 ## Role-transition policy
 
-Implemented in `changeUserRole`, in this order:
+Implemented in `changeUserRole`, **inside a single
+`prisma.$transaction`** - every read and write below runs against the
+same transaction client, not as separate round trips. An earlier
+version of this guard sequence ran each step as its own query: the
+relationship checks (step 4) could read "0 courses" and then lose a
+race to a course created in the gap before the role actually changed,
+and a thrown error between the role update and the session-revocation
+call (see "Session handling" below) could leave the two out of sync -
+a role changed with its revocation silently lost. Wrapping the whole sequence in one
+transaction closes both: SQLite's effectively single-writer model
+(already relied on elsewhere in this project - lesson-position append,
+brute-force lockout) means a concurrent write touching the same rows
+blocks until this transaction commits or rolls back, and any error
+anywhere in the sequence rolls back everything that ran before it,
+including an already-applied role update. Verified in
+`tests/integration/admin-role-service.test.ts` ("transactional
+atomicity" describe block): a simulated failure during session
+revocation rolls the role update back too; a course created for an
+instructor while their own demotion is in flight never leaves them
+demoted while still owning it; and concurrent requests against the
+same target never corrupt the final row, in either ordering. The
+sequence, in order:
 
 1. **Self-demotion is always blocked.** An administrator can never
    change their own role through this path, regardless of the
@@ -94,9 +115,13 @@ joins the live `users` row on every request
 (`sessionRepository.findByTokenHash`), so a role change takes effect on
 the affected user's very next authenticated request regardless. On top
 of that existing guarantee, a **genuine** role change additionally
-revokes every one of the target's existing `Session` rows in the same
-step, forcing a clean re-login rather than letting a demoted user
-continue browsing on their old cookie at all. A **no-op** change
+revokes every one of the target's existing `Session` rows **inside the
+same `prisma.$transaction` as the role update itself** (not a separate
+call after it), forcing a clean re-login rather than letting a demoted
+user continue browsing on their old cookie at all - and guaranteeing
+the two either both commit or both roll back together, so a role
+change can never persist with its revocation silently lost to an
+unrelated error. A **no-op** change
 (requested role equals current role) does **not** revoke sessions -
 there is nothing to protect against, and revoking on every request
 regardless of whether anything changed would be needless friction.

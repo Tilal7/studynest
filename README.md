@@ -129,12 +129,13 @@ internship project. **New here? Start with
 
 **Day 6 — secure course cover images and administration:**
 
-- Optional course cover-image upload (JPEG/PNG/WebP, 2 MiB limit),
-  validated by actual binary signature and decoded image content, not
-  file extension or declared MIME type — rejects SVGs, scripts,
-  renamed files, corrupted images, and animated input. Re-encoded
-  server-side to a static, metadata-stripped WebP (max 1200px wide,
-  never upscaled) — see [`docs/UPLOADS.md`](docs/UPLOADS.md).
+- Optional course cover-image upload on **both** the course-creation
+  form and the course editor (JPEG/PNG/WebP, 2 MiB limit), validated by
+  actual binary signature and decoded image content, not file extension
+  or declared MIME type — rejects SVGs, scripts, renamed files,
+  corrupted images, and animated input. Re-encoded server-side to a
+  static, metadata-stripped WebP (max 1200px wide, never upscaled) —
+  see [`docs/UPLOADS.md`](docs/UPLOADS.md).
 - Server-generated, unguessable storage filenames outside the public
   webroot; images are served through an authorisation-aware route (not
   `next/image`'s shared cache) so an unpublished course's cover is

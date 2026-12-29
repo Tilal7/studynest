@@ -75,11 +75,17 @@ instead:
 
 1. Authorise and validate (before any processing or disk write).
 2. Process the image and write it under a **new** key.
-3. Persist the new `coverKey`/width/height via a scoped, ownership-
-   guarded database update.
-4. If that persistence fails (course deleted/reassigned concurrently),
-   delete the just-written new file and report a conflict - no orphan
-   reference is ever created.
+3. Persist the new `coverKey`/width/height via
+   `courseRepository.updateCoverIfCurrentKeyMatches` - ownership-scoped
+   **and** conditioned on `coverKey` still matching the value read in
+   step 1.
+4. If that write affects zero rows - whether because the course was
+   deleted/reassigned, or because a **concurrent replacement already
+   changed its cover** - delete the just-written new file and report a
+   conflict. The same cleanup also runs if the write _throws_ rather
+   than returning a clean zero-row result (a dropped connection or any
+   other unexpected error): either way, this request's own new file is
+   never left referenced by nothing.
 5. Only after the new reference is confirmed persisted is the
    **previous** file deleted (best-effort, never throws, logged on
    failure) - the old cover is never removed before the new one is
@@ -89,14 +95,23 @@ Deleting a course removes its database row first, then best-effort
 deletes its cover file - a cleanup failure never makes an already-
 successful course deletion look like it failed.
 
-**Concurrency policy**: a cover replacement is a single, ownership-
-scoped database `UPDATE` - two near-simultaneous replacements each
-succeed independently with the database serialising the actual writes;
-the practical outcome is last-write-wins on which key is stored, the
-same policy every other course-field update in this app already has.
-This is a deliberate, proportionate choice, not an oversight: building
-optimistic-locking/version checks for this one field was judged out of
-scope for this project's scale.
+**Concurrency policy (corrected)**: an earlier version of this service
+scoped the replacement update by course id/ownership only, documented
+here as an accepted "last-write-wins" tradeoff. That framing understated
+the actual risk: two near-simultaneous replacements both read the same
+starting `coverKey` before either writes, so an _unconditional_ update
+doesn't just pick a last-write winner - it leaves the **losing**
+request's own newly-written file permanently orphaned, since neither
+request's own cleanup step ever targets a key it didn't itself write.
+Conditioning the update on the expected current `coverKey` (step 3
+above) makes the losing request's write affect zero rows instead, so it
+detects the conflict and cleans up its own file immediately. Verified in
+`tests/integration/course-cover-service.test.ts` ("concurrent-
+replacement and failed-write cleanup"): two concurrent replacements
+never leave a file on disk that the final database row - or the other
+request's own result - doesn't account for, and a removal racing a
+replacement it doesn't know about is rejected rather than deleting the
+replacement's new file.
 
 ## Controlled image delivery and draft confidentiality
 
@@ -117,42 +132,80 @@ scope for this project's scale.
   this route's per-request authorisation decision; a plain `<img>`
   pointed directly at the route re-runs the real check on every
   request instead.
-- **Cache policy**: published-course images are served
-  `public, max-age=31536000, immutable` - safe because the storage key
+- **Cache policy**: every response - published or draft - is served
+  `private, no-store`, never held by a shared or browser cache. An
+  earlier version of this route served published covers
+  `public, max-age=31536000, immutable`, reasoning that the storage key
   itself is the version (a replacement always gets a brand-new key, so
-  a given key's bytes never change). Draft-course images (authorised
-  viewer only) are served `private, no-store` - never held by a shared
-  cache. Unpublishing a course immediately removes public access to its
-  cover (the next request re-runs the visibility check); a previously-
-  downloaded image's bytes cannot be retroactively revoked from a
-  browser that already has them, which this project does not claim.
+  a given key's _bytes_ never change). That reasoning conflated
+  immutable bytes with immutable _access_: a course's public
+  accessibility can change (unpublish) for the _same_ key without a new
+  key being minted, and a long-lived public cache entry has no way to
+  learn that. Corrected to `private, no-store` unconditionally, so a
+  publication change always takes effect on the very next request
+  regardless of any intermediate cache. Unpublishing a course still
+  takes effect immediately (the next request re-runs the visibility
+  check); a previously-downloaded image's bytes cannot be retroactively
+  revoked from a browser that already has them, which this project does
+  not claim. Covered by `tests/e2e/admin-and-covers.spec.ts` ("every
+  cover response is private/no-store, and unpublishing revokes guest
+  access to the same URL").
 
 ## Instructor upload interface
 
-`CourseCoverUpload` (`src/components/courses/course-cover-upload.tsx`)
-lives on the course editor (`/dashboard/courses/[slug]/edit`) -
-**cover upload is a step on the edit page, not folded into the initial
-course-creation submission.** A new course is created as a bare draft
-first (existing Day 3 flow, unchanged), and the instructor is
-redirected straight to its edit page, where the cover widget already
-appears - this keeps course creation a simple, single-purpose form
-while still satisfying "optional cover on creation and editing" in
-practice: a reviewer creating a course and immediately adding a cover
-experiences it as one continuous flow.
+The cover can be added on **both** the initial creation form
+(`/dashboard/courses/new`) and the course editor
+(`/dashboard/courses/[slug]/edit`) - the brief's "optional cover-image
+upload on create and edit" is implemented literally on both forms, not
+only experienced as a continuous flow across a create-then-edit
+redirect.
+
+**Creation form** (`CourseCoverField`,
+`src/components/courses/course-cover-field.tsx`): choose-and-preview
+only - there is no course to attach to yet, so there is no
+replace/remove action here. The chosen `File` travels inside the
+surrounding form's own `FormData` straight to `createCourseAction`
+(a Server Action; `next.config.ts` raises the default 1MB Server Action
+body limit to accommodate a 2 MiB image). That action validates and
+fully decodes the image via `processUploadedCoverImage` **before**
+calling `createCourse` - a decode/signature failure returns a
+cover-specific field error and creates no course at all, with every
+other entered field value preserved. Only after the course row exists
+does `attachProcessedCoverToNewCourse` write the already-processed
+buffer to disk and persist the reference (reusing the exact write-
+then-persist sequence `uploadCourseCover` uses, scoped by the new
+course's own id/instructor). If that attach step itself fails (a disk
+or database problem, not an image-validity problem), the course is
+**not** reported as failed - it already exists - and the instructor
+lands on its edit page with a clear notice to add the cover again from
+there, exactly where the edit-page upload widget already lives.
+
+**Edit form** (`CourseCoverUpload`,
+`src/components/courses/course-cover-upload.tsx`): the full
+choose/preview/save/replace/remove interface, for a course that may
+already have content, a cover, both, or neither.
+
+Both components share one validation module
+(`src/lib/courses/cover-client-validation.ts`):
 
 - Selecting a file shows an immediate local preview via
   `URL.createObjectURL` - never uploaded just to preview it. Object
   URLs are revoked on replacement/removal/unmount.
 - A client-side format/size pre-check gives early, friendlier feedback;
-  the server performs the actual, authoritative validation regardless.
+  the server performs the actual, authoritative validation regardless -
+  demonstrated directly in `tests/e2e/admin-and-covers.spec.ts`
+  ("a file that passes the client's shallow check but fails real
+  server-side decoding is rejected without creating any course"), using
+  a plain-text file renamed to `.webp` to bypass the client's
+  extension-based check on purpose.
   **Known, verified cross-browser quirk**: some browsers (WebKit, when
   a file is set programmatically) do not reliably populate a WebP
   file's `type` as `image/webp` - the client-side check falls back to
   the filename extension when `type` is empty, rather than falsely
   rejecting a genuinely valid WebP file. Found via the Playwright
   WebKit run for this exact feature, not assumed.
-- "Save cover" only appears once a file is actually selected; "Remove
-  cover" only appears once a cover already exists.
+- On the edit form, "Save cover" only appears once a file is actually
+  selected; "Remove cover" only appears once a cover already exists.
 - A failed upload (invalid image, network error) never discards an
   already-saved valid cover, and never creates/modifies the course's
   other fields.

@@ -2107,3 +2107,159 @@ This is an honest assessment, not a self-awarded perfect score: Day
 6's secure image uploads and admin panel are functionally complete
 against the brief and extensively verified by the evidence above
 (§40.1-§40.11), with the specific, concrete limitations listed here.
+
+## 42. Independent review follow-up (post-submission)
+
+An independent review of the Day 6 archive (ZIP integrity, exact
+commit correspondence, zero forbidden files/secrets, GitHub Actions
+success, migration/seed/CHECK-constraint/cascade verification, and the
+4 sample covers all independently confirmed as passing) identified five
+targeted, legitimate gaps. Each was reproduced, fixed, and covered by a
+new regression test before this section was written - none were
+dismissed or patched without verification, matching this report's
+standard from every prior day's follow-up (§31, §34, §39).
+
+### 42.1 Cover delivery cached published images as if access, not just bytes, were immutable
+
+The delivery route (`GET /api/courses/[slug]/cover/[key]`) served
+`Cache-Control: public, max-age=31536000, immutable` for a published
+course's cover, reasoning that the storage key is itself a version (a
+replacement always mints a new key, so a given key's bytes never
+change). That reasoning conflated immutable _bytes_ with immutable
+_access_: a course's public accessibility can change for the **same**
+key via unpublish, without a new key being minted - a shared or browser
+cache honouring that header would keep serving the image with no way
+to learn the course was unpublished, since it would never re-contact
+the route's own authorisation check. **Fix**: every response - draft or
+published - is now `private, no-store`, unconditionally.
+
+**New test** (`tests/e2e/admin-and-covers.spec.ts`, "Cover delivery
+caching and publication-dependent access"): the exact same cover URL is
+fetched while draft (instructor), after publish (guest), and after
+unpublish (the same guest, same URL) - confirms `private, no-store` on
+both the draft and published fetches, and that the final fetch
+correctly 404s. `docs/UPLOADS.md` and `docs/API.md` corrected to match
+and explain the reasoning error, not just the new value.
+
+### 42.2 Admin role changes were not one atomic operation
+
+`changeUserRole`'s guard sequence - actor re-check, relationship
+checks, the role update, session revocation - ran as separate
+round-trip queries. Two real gaps followed: a relationship check
+(owned-courses/enrolment count) could go stale against a concurrent
+course creation or enrolment landing in the gap before the role update
+itself; and a thrown error between the role update and the session-
+revocation call could leave a role changed with its revocation silently
+lost. **Fix**: the entire sequence now runs inside one
+`prisma.$transaction`, with every repository call taking the
+transaction's client instead of the bare `prisma` singleton.
+
+**New tests** (`tests/integration/admin-role-service.test.ts`,
+"transactional atomicity"): a simulated failure during session
+revocation rolls the role update back too, and a genuine retry
+afterward succeeds cleanly; a course created for an instructor while
+their own demotion is in flight never leaves them demoted while still
+owning it; concurrent double role-change requests against the same
+target never corrupt the final row in either serialization order; and a
+duplicate concurrent submission of the identical change resolves both
+requests safely through the existing no-op path rather than erroring.
+
+**A test-design correction caught while writing these**: an early
+version of the "concurrent double role-change" test asserted that
+exactly one of two requests for different target roles must fail. That
+assumption was wrong - SQLite's single-writer model fully serializes
+the two `$transaction` calls, so the second one's own fresh read always
+sees the first's already-committed result, making both transitions
+genuinely valid in sequence. The test was corrected to assert the
+actual invariant (the final row always matches whichever request
+genuinely ran last) rather than an assumption about a race that this
+design doesn't actually have. A second, unrelated test-fixture leak was
+also found and fixed while debugging this: the pre-existing concurrent-
+reciprocal-demotion test demoted the file's own `adminA`/`adminB`
+fixtures as a side effect and never restored them, silently breaking
+every test that ran after it and used them as the acting administrator.
+
+### 42.3 Cover upload was edit-page-only, not available on the creation form
+
+The brief explicitly asks for optional cover upload on **both** create
+and edit. The initial submission required creating a bare draft first,
+then uploading from the editor. **Fix**: `CourseCoverField`
+(`src/components/courses/course-cover-field.tsx`) adds a choose-and-
+preview field to `/dashboard/courses/new` itself.
+`createCourseAction` validates and fully decodes an optional cover via
+`processUploadedCoverImage` **before** calling `createCourse` - a
+decode/signature failure returns a field error and creates no course
+at all, with every other entered value preserved - and only attaches
+the already-processed image (`attachProcessedCoverToNewCourse`,
+reusing the same write-then-persist sequence `uploadCourseCover` uses)
+once the course row exists. A failure at that later, course-already-
+exists step is never reported as the course having failed to create;
+the instructor lands on the edit page with a clear notice to add the
+cover again from there. `next.config.ts` raises the default 1MB Server
+Action body limit to `3mb` to accommodate a 2 MiB image alongside the
+rest of the form.
+
+**New tests** (`tests/e2e/admin-and-covers.spec.ts`, "Cover upload
+during course creation", 3 tests x 2 browsers): a valid cover is
+attached immediately with no separate upload step; creating a course
+with no cover still works exactly as before; and a file that passes
+the client's shallow extension/MIME check but fails real server-side
+decoding (a plain-text file renamed to `.webp`, generated on the fly
+for this test) is rejected with the course never created and the
+instructor's other entered values preserved. New integration coverage
+for `attachProcessedCoverToNewCourse` in
+`tests/integration/course-cover-service.test.ts` (3 tests): a
+successful attach, a nonexistent target course returning `null` without
+an orphan file, and a thrown database exception also returning `null`
+without an orphan file.
+
+### 42.4 Concurrent cover replacement could permanently orphan a file
+
+`uploadCourseCover`/`removeCourseCover` scoped their database update by
+course id/ownership only. Two concurrent replacements of the same
+course both read the same starting `coverKey` before either wrote; an
+_unconditional_ update let the second one silently overwrite the
+first's result while **neither** request's own cleanup step ever
+targeted the first request's own now-unreferenced new file - a genuine
+permanent orphan, not just a last-write-wins cosmetic outcome as the
+original documentation had characterised it. A thrown exception during
+the database write (as opposed to a confirmed zero-row result) also
+skipped cleanup entirely. **Fix**:
+`courseRepository.updateCoverIfCurrentKeyMatches` adds the expected
+current `coverKey` to the update's `WHERE` clause (the same expected-
+current-value pattern `admin-repository.ts`'s `setRoleIfCurrently`
+already used), and both `uploadCourseCover` and `removeCourseCover` now
+catch a thrown exception during the write and clean up the just-written
+file before re-throwing, not only a clean zero-row result.
+`attachProcessedCoverToNewCourse` was also tightened to use the same
+conditional update (conditioned on `coverKey: null`, defence-in-depth
+for a path that can't actually hit this race, since the course was just
+created).
+
+**New tests** (`tests/integration/course-cover-service.test.ts`,
+"concurrent-replacement and failed-write cleanup"): two concurrent
+replacements leave no orphan regardless of serialization order (scoped
+to the files this specific race created, not the shared test-suite
+storage directory's full accumulated history - a test-design mistake
+caught and fixed while writing this test, the same class of fix as
+§42.2's); a thrown exception during the database write cleans up the
+just-written file instead of orphaning it; and a removal racing a
+replacement it doesn't know about is rejected, with the replacement's
+new file surviving.
+
+### 42.5 Regression after these fixes
+
+```
+npm run lint            # Pass - 0 errors, 0 warnings
+npm run format:check    # Pass
+npx next typegen && npm run typecheck   # Pass - 0 errors
+npm run test            # 327/327 (was 317; +10: 4 admin-role transactional-atomicity tests,
+                         #   6 course-cover-service concurrency/attach tests)
+npm run build           # Pass - all routes compiled, including the unchanged route list
+npm run test:e2e        # 180/180 (was 172; +8: 4 new tests x 2 browser projects - 1 cache/
+                         #   publication-access test + 3 create-with-cover tests)
+```
+
+No existing test was skipped, removed, or weakened to reach these
+results; every new test reproduces a scenario this review named or a
+bug the fix work actually uncovered while writing that test.
