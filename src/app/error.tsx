@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { redactSensitiveText } from "@/lib/security/redact";
+import { redactSensitiveText, isProductionLogging } from "@/lib/security/redact";
 
 /**
  * Root error boundary. Next.js renders this IN PLACE of the failed
@@ -37,15 +37,23 @@ export default function ErrorBoundary({
     // RENDER-time failure surfaces at all - logging it client-side (the
     // browser's own console, not sent anywhere) keeps that visible for
     // local debugging without inventing an external reporting service.
-    // Still redacted, not the raw error: a client-rendered error's
-    // message is whatever the thrown Error carried, which is not
-    // guaranteed free of sensitive text just because this log never
-    // leaves the user's own browser (docs/SECURITY.md §14).
-    console.error("[app] unexpected render error", {
-      name: error.name,
-      message: redactSensitiveText(error.message),
-      digest: error.digest,
-    });
+    // In a production build, only the fixed `name` classification and
+    // `digest` (Next's own safe correlation id for this error) are
+    // logged - never `message`, even redacted. Pattern-based redaction
+    // can't guarantee completeness against free text that happens not
+    // to match a known secret shape (docs/SECURITY.md §14). In
+    // development, the redacted message is retained since this log
+    // never leaves the developer's own browser.
+    console.error(
+      "[app] unexpected render error",
+      isProductionLogging()
+        ? { name: error.name, digest: error.digest }
+        : {
+            name: error.name,
+            message: redactSensitiveText(error.message),
+            digest: error.digest,
+          },
+    );
   }, [error]);
 
   return (

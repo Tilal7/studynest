@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { redactSensitiveText } from "@/lib/security/redact";
+import { redactSensitiveText, isProductionLogging } from "@/lib/security/redact";
 
 /**
  * Error boundary scoped to the `(site)` route group - sits BELOW
@@ -22,13 +22,19 @@ export default function SiteErrorBoundary({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Redacted, not the raw error - see src/app/error.tsx's fuller
-    // comment and docs/SECURITY.md §14.
-    console.error("[app] unexpected render error", {
-      name: error.name,
-      message: redactSensitiveText(error.message),
-      digest: error.digest,
-    });
+    // Production logs only the fixed name/digest; development retains
+    // the redacted message - see src/app/error.tsx's fuller comment
+    // and docs/SECURITY.md §14.
+    console.error(
+      "[app] unexpected render error",
+      isProductionLogging()
+        ? { name: error.name, digest: error.digest }
+        : {
+            name: error.name,
+            message: redactSensitiveText(error.message),
+            digest: error.digest,
+          },
+    );
   }, [error]);
 
   return (

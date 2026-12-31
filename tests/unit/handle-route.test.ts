@@ -155,4 +155,72 @@ describe("handleRouteError", () => {
       expect(JSON.stringify(loggedPayload)).not.toContain("s".repeat(44));
     });
   });
+
+  // A second independent review raised a further, sharper point: pattern
+  // redaction (above) can only ever catch secret SHAPES it already
+  // knows about. A genuinely sensitive value that doesn't match any of
+  // them - a plain sentence, not a token/key/password-looking string at
+  // all - would still reach the log, "redacted"-but-unchanged, if
+  // message/stack were logged at all. In production, no free text is
+  // logged regardless of whether it matches a pattern; these tests use
+  // exactly such a value to prove that directly, rather than relying on
+  // the pattern-matching tests above (which, by their nature, can only
+  // ever prove the patterns they name work - never that logging freetext
+  // detail is safe in general).
+  describe("production logging omits free-text detail entirely, even for a value no redaction pattern would catch", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    // Deliberately NOT token/password/key-shaped - no "=", no long
+    // unbroken alphanumeric run, no known credential format. This is
+    // exactly the kind of value src/lib/security/redact.ts's pattern
+    // list cannot and does not claim to catch.
+    const unpatternedSensitiveValue =
+      "the customer's home address on file is 742 Evergreen Terrace";
+
+    it("in production, this value never reaches the server log at all", () => {
+      vi.stubEnv("NODE_ENV", "production");
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      handleRouteError(new Error(`Lookup failed: ${unpatternedSensitiveValue}`));
+
+      expect(consoleSpy).toHaveBeenCalledOnce();
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(JSON.stringify(loggedPayload)).not.toContain(unpatternedSensitiveValue);
+      // Not just "the value is absent" - the whole shape is the fixed,
+      // bounded classification only, proving nothing free-text-shaped
+      // is logged at all in production, not merely this one value.
+      expect(Object.keys(loggedPayload).sort()).toEqual(["correlationId", "name"].sort());
+    });
+
+    it("in production, the client-facing response is unaffected by this change - still generic, still carries a correlation ref", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = handleRouteError(new Error(unpatternedSensitiveValue));
+      const body = await response.json();
+      expect(JSON.stringify(body)).not.toContain(unpatternedSensitiveValue);
+      expect(body.error.message).toMatch(/\(ref: [0-9a-f-]+\)/i);
+    });
+
+    it("documents the actual limitation this fix closes: outside production, this same value is NOT caught by pattern redaction and would still appear in the (developer-only, local) log", () => {
+      // NODE_ENV is whatever Vitest itself runs under here (never
+      // "production" - verified directly elsewhere in this suite), so
+      // this exercises the development/test branch.
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      handleRouteError(new Error(`Lookup failed: ${unpatternedSensitiveValue}`));
+
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      // This is the honestly-documented gap pattern-based redaction
+      // cannot close on its own - recorded here as a passing assertion
+      // of ACTUAL behaviour, not hidden. It's accepted because these
+      // logs are developer-only local output (docs/SECURITY.md §14),
+      // never a real production log, which is exactly why production
+      // takes the stronger "no free text at all" approach proven above
+      // instead of relying on this same pattern redaction.
+      expect(String(loggedPayload.message)).toContain(unpatternedSensitiveValue);
+    });
+  });
 });

@@ -121,4 +121,17 @@ describe("cover-storage", () => {
     expect(Object.keys(loggedPayload).sort()).toEqual(["message", "name"]);
     expect(typeof loggedPayload.name).toBe("string");
   });
+
+  it("in production, a deletion failure logs only the fixed name classification - never the message, even redacted", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await deleteCoverFile(generateCoverKey());
+
+    expect(consoleSpy).toHaveBeenCalledOnce();
+    const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(loggedPayload).sort()).toEqual(["name"]);
+
+    vi.unstubAllEnvs();
+  });
 });

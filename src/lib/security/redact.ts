@@ -98,3 +98,24 @@ export function redactSensitiveText(
 
   return redacted;
 }
+
+/**
+ * Whether this process is a real production deployment, for the one
+ * purpose this module cares about: deciding how much error detail is
+ * safe to log. Pattern-based redaction (`redactSensitiveText` above)
+ * can only ever be as complete as its list of known secret SHAPES - a
+ * genuinely sensitive value that doesn't match any of them (a plain
+ * sentence, a person's name, a physical address, anything free-form)
+ * would still reach the log, redacted-but-unchanged, if `message`/
+ * `stack` were logged at all. In production, every caller of this
+ * function logs a FIXED classification (`error.name`) plus a
+ * correlation id instead of any free text - the only guarantee that is
+ * actually complete, not merely best-effort. In development and test,
+ * the full redacted `message`/`stack` is still logged, since those
+ * logs are developer-only and genuinely useful for local debugging -
+ * never a real end user's data, under this project's documented
+ * local-evaluation posture (docs/SECURITY.md §14).
+ */
+export function isProductionLogging(): boolean {
+  return process.env.NODE_ENV === "production";
+}

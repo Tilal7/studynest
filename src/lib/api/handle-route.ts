@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import { NextResponse } from "next/server";
-import { redactSensitiveText } from "@/lib/security/redact";
+import { redactSensitiveText, isProductionLogging } from "@/lib/security/redact";
 import { ServiceError } from "./service-error";
 import { apiErrorResponse, type ApiError } from "./response";
 
@@ -36,30 +36,37 @@ export function handleRouteError(error: unknown): NextResponse<ApiError> {
   // A Prisma error's own properties (`meta`, `clientVersion`, the raw
   // query in some driver-adapter error shapes) can carry bound argument
   // values that originated from user input - logging the whole object
-  // would put that into server logs unredacted. `name`/`message`/
-  // `stack` are standard `Error` fields intended for diagnosis and don't
-  // carry request data BY CONSTRUCTION - but their TEXT content isn't
-  // guaranteed sensitive-value-free just because the field itself is a
-  // standard one: a library can still embed an attacker- or environment-
-  // influenced value directly in its message or stack, and a thrown
-  // non-Error value can be any string at all. `redactSensitiveText`
-  // (src/lib/security/redact.ts) strips known secret-shaped substrings
-  // from `message`/`stack` before they're ever written to the log - the
-  // field-name narrowing alone was not "effective redaction." The
-  // correlation id lets a reviewer match this log line to the generic
-  // client-facing message without the response itself revealing
-  // anything internal.
+  // would put that into server logs unredacted.
+  //
+  // In PRODUCTION, only a fixed classification (`error.name`) and the
+  // correlation id are logged - never `message`/`stack` at all, even
+  // redacted. Pattern-based redaction (`redactSensitiveText`) can only
+  // catch secret SHAPES it already knows about; a genuinely sensitive
+  // value that doesn't match any of them (a plain sentence, a person's
+  // name, a physical address) would still reach the log unchanged if
+  // free text were logged at all. Excluding it entirely is the only
+  // guarantee that's actually complete.
+  //
+  // In development and test, the full redacted `message`/`stack` is
+  // still logged - genuinely useful for local debugging, and never a
+  // real end user's data under this project's documented
+  // local-evaluation posture (docs/SECURITY.md §14).
   const correlationId = randomUUID();
-  const safeMessage =
-    error instanceof Error
-      ? (redactSensitiveText(error.message) ?? "")
-      : (redactSensitiveText(String(error)) ?? "");
-  console.error("[api] unexpected error", {
-    correlationId,
-    name: error instanceof Error ? error.name : typeof error,
-    message: safeMessage,
-    stack: error instanceof Error ? redactSensitiveText(error.stack) : undefined,
-  });
+  const name = error instanceof Error ? error.name : typeof error;
+  console.error(
+    "[api] unexpected error",
+    isProductionLogging()
+      ? { correlationId, name }
+      : {
+          correlationId,
+          name,
+          message:
+            error instanceof Error
+              ? (redactSensitiveText(error.message) ?? "")
+              : (redactSensitiveText(String(error)) ?? ""),
+          stack: error instanceof Error ? redactSensitiveText(error.stack) : undefined,
+        },
+  );
   return apiErrorResponse(
     "INTERNAL_ERROR",
     `Something went wrong. Please try again. (ref: ${correlationId})`,
