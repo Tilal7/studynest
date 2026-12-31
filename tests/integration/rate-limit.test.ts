@@ -11,29 +11,42 @@ import {
  * Exercises the generic fixed-window rate limiter
  * (rate-limit-repository.ts) directly, with an injectable clock - the
  * same pattern login-attempt-repository.test-equivalent coverage
- * already uses, never a real wall-clock wait. One database per file
- * (see course-discovery.test.ts's documented convention).
+ * already uses, never a real wall-clock wait. One database per FILE,
+ * not per describe block (see course-discovery.test.ts's documented
+ * convention): `@/lib/prisma`'s singleton is constructed once, at
+ * first import, bound to whatever DATABASE_URL is set at that moment.
+ * A second describe block in the same file setting DATABASE_URL again
+ * and re-importing does NOT get a fresh client - it reuses the
+ * already-cached module, still bound to the FIRST describe's database.
+ * If that first database has since been torn down (as an `afterAll`
+ * here would do), every write in the second describe fails with
+ * SQLITE_READONLY_DBMOVED. Both describes below therefore share one
+ * database and one dynamic import, set up once at file scope.
  */
+let dbUrl: string;
+let setupClient: PrismaClient;
+let rateLimitRepository: (typeof import("@/server/repositories/rate-limit-repository"))["rateLimitRepository"];
+let checkRegistrationRateLimit: (typeof import("@/server/services/rate-limit-service"))["checkRegistrationRateLimit"];
+let checkLoginRateLimit: (typeof import("@/server/services/rate-limit-service"))["checkLoginRateLimit"];
+
+beforeAll(async () => {
+  dbUrl = createTestDatabaseUrl();
+  applyMigrations(dbUrl);
+  process.env.DATABASE_URL = dbUrl;
+  setupClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
+
+  ({ rateLimitRepository } =
+    await import("@/server/repositories/rate-limit-repository"));
+  ({ checkRegistrationRateLimit, checkLoginRateLimit } =
+    await import("@/server/services/rate-limit-service"));
+});
+
+afterAll(async () => {
+  await setupClient.$disconnect();
+  destroyTestDatabase(dbUrl);
+});
+
 describe("rateLimitRepository.hit", () => {
-  let dbUrl: string;
-  let setupClient: PrismaClient;
-  let rateLimitRepository: (typeof import("@/server/repositories/rate-limit-repository"))["rateLimitRepository"];
-
-  beforeAll(async () => {
-    dbUrl = createTestDatabaseUrl();
-    applyMigrations(dbUrl);
-    process.env.DATABASE_URL = dbUrl;
-    setupClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
-
-    ({ rateLimitRepository } =
-      await import("@/server/repositories/rate-limit-repository"));
-  });
-
-  afterAll(async () => {
-    await setupClient.$disconnect();
-    destroyTestDatabase(dbUrl);
-  });
-
   const WINDOW_MS = 60_000;
   const MAX = 3;
 
@@ -190,23 +203,6 @@ describe("rateLimitRepository.hit", () => {
 });
 
 describe("rate-limit-service", () => {
-  let dbUrl: string;
-  let checkRegistrationRateLimit: (typeof import("@/server/services/rate-limit-service"))["checkRegistrationRateLimit"];
-  let checkLoginRateLimit: (typeof import("@/server/services/rate-limit-service"))["checkLoginRateLimit"];
-
-  beforeAll(async () => {
-    dbUrl = createTestDatabaseUrl();
-    applyMigrations(dbUrl);
-    process.env.DATABASE_URL = dbUrl;
-
-    ({ checkRegistrationRateLimit, checkLoginRateLimit } =
-      await import("@/server/services/rate-limit-service"));
-  });
-
-  afterAll(() => {
-    destroyTestDatabase(dbUrl);
-  });
-
   it("registration attempts using different emails only share the global bucket, not the per-email one", async () => {
     const now = new Date("2026-02-01T00:00:00Z");
     const a = await checkRegistrationRateLimit("rate-limit-a@example.com", now);
