@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import { NextResponse } from "next/server";
+import { redactSensitiveText } from "@/lib/security/redact";
 import { ServiceError } from "./service-error";
 import { apiErrorResponse, type ApiError } from "./response";
 
@@ -31,21 +32,33 @@ export function handleRouteError(error: unknown): NextResponse<ApiError> {
     );
   }
 
-  // Day 7: logs a deliberately NARROW projection, never the raw error
-  // object. A Prisma error's own properties (`meta`, `clientVersion`,
-  // the raw query in some driver-adapter error shapes) can carry bound
-  // argument values that originated from user input - logging the whole
-  // object would put that into server logs unredacted. `name`/`message`/
+  // Logs a deliberately NARROW projection, never the raw error object.
+  // A Prisma error's own properties (`meta`, `clientVersion`, the raw
+  // query in some driver-adapter error shapes) can carry bound argument
+  // values that originated from user input - logging the whole object
+  // would put that into server logs unredacted. `name`/`message`/
   // `stack` are standard `Error` fields intended for diagnosis and don't
-  // carry request data by construction; the correlation id lets a
-  // reviewer match this log line to the generic client-facing message
-  // without the response itself revealing anything internal.
+  // carry request data BY CONSTRUCTION - but their TEXT content isn't
+  // guaranteed sensitive-value-free just because the field itself is a
+  // standard one: a library can still embed an attacker- or environment-
+  // influenced value directly in its message or stack, and a thrown
+  // non-Error value can be any string at all. `redactSensitiveText`
+  // (src/lib/security/redact.ts) strips known secret-shaped substrings
+  // from `message`/`stack` before they're ever written to the log - the
+  // field-name narrowing alone was not "effective redaction." The
+  // correlation id lets a reviewer match this log line to the generic
+  // client-facing message without the response itself revealing
+  // anything internal.
   const correlationId = randomUUID();
+  const safeMessage =
+    error instanceof Error
+      ? (redactSensitiveText(error.message) ?? "")
+      : (redactSensitiveText(String(error)) ?? "");
   console.error("[api] unexpected error", {
     correlationId,
     name: error instanceof Error ? error.name : typeof error,
-    message: error instanceof Error ? error.message : String(error),
-    stack: error instanceof Error ? error.stack : undefined,
+    message: safeMessage,
+    stack: error instanceof Error ? redactSensitiveText(error.stack) : undefined,
   });
   return apiErrorResponse(
     "INTERNAL_ERROR",

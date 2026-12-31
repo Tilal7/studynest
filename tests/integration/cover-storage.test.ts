@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -104,5 +104,21 @@ describe("cover-storage", () => {
 
     await deleteCoverFile(key);
     expect(await readCoverFile(key)).toBeNull();
+  });
+
+  it("a deletion failure is logged as a narrow, redacted projection - never the raw fs error object", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A well-formed but nonexistent key - unlink() throws ENOENT, whose
+    // raw message includes the full resolved filesystem path. The log
+    // call must survive this as a plain {name, message} object, not the
+    // raw Node `ErrnoException` (which carries extra properties like
+    // `errno`/`syscall`/`path` this project never deliberately reviewed
+    // for safety before Day 7's independent review raised the concern).
+    await deleteCoverFile(generateCoverKey());
+
+    expect(consoleSpy).toHaveBeenCalledOnce();
+    const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(loggedPayload).sort()).toEqual(["message", "name"]);
+    expect(typeof loggedPayload.name).toBe("string");
   });
 });

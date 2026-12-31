@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { mkdir, writeFile, readFile, unlink } from "node:fs/promises";
+import { redactSensitiveText } from "@/lib/security/redact";
 import { OUTPUT_FORMAT } from "./image-processing";
 
 /**
@@ -111,6 +112,19 @@ export async function deleteCoverFile(key: string | null | undefined): Promise<v
   try {
     await unlink(resolveCoverPath(key));
   } catch (error) {
-    console.error(`[cover-storage] failed to delete cover file ${key}:`, error);
+    // `key` is already validated against the fixed UUID+extension
+    // pattern above, so it carries no injection risk itself - but the
+    // underlying fs error's `message` can include the full resolved
+    // filesystem path and, depending on the platform/driver, other
+    // environment detail that doesn't belong in a log line without
+    // review. Redacted for the same reason every other error-logging
+    // site in this project is (src/lib/security/redact.ts).
+    console.error(`[cover-storage] failed to delete cover file ${key}:`, {
+      name: error instanceof Error ? error.name : typeof error,
+      message:
+        error instanceof Error
+          ? redactSensitiveText(error.message)
+          : redactSensitiveText(String(error)),
+    });
   }
 }

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { redactSensitiveText } from "@/lib/security/redact";
 
 /**
  * Root error boundary. Next.js renders this IN PLACE of the failed
@@ -36,7 +37,15 @@ export default function ErrorBoundary({
     // RENDER-time failure surfaces at all - logging it client-side (the
     // browser's own console, not sent anywhere) keeps that visible for
     // local debugging without inventing an external reporting service.
-    console.error("[app] unexpected render error", error);
+    // Still redacted, not the raw error: a client-rendered error's
+    // message is whatever the thrown Error carried, which is not
+    // guaranteed free of sensitive text just because this log never
+    // leaves the user's own browser (docs/SECURITY.md §14).
+    console.error("[app] unexpected render error", {
+      name: error.name,
+      message: redactSensitiveText(error.message),
+      digest: error.digest,
+    });
   }, [error]);
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { redactSensitiveText } from "@/lib/security/redact";
 
 /**
  * Last-resort boundary: only renders if `src/app/layout.tsx` (the ROOT
@@ -26,7 +27,13 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("[app] fatal root-layout error", error);
+    // Redacted, not the raw error - see src/app/error.tsx's fuller
+    // comment and docs/SECURITY.md §14.
+    console.error("[app] fatal root-layout error", {
+      name: error.name,
+      message: redactSensitiveText(error.message),
+      digest: error.digest,
+    });
   }, [error]);
 
   return (

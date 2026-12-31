@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { redactSensitiveText } from "@/lib/security/redact";
 
 /**
  * Error boundary scoped to the `(site)` route group - sits BELOW
@@ -21,7 +22,13 @@ export default function SiteErrorBoundary({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("[app] unexpected render error", error);
+    // Redacted, not the raw error - see src/app/error.tsx's fuller
+    // comment and docs/SECURITY.md §14.
+    console.error("[app] unexpected render error", {
+      name: error.name,
+      message: redactSensitiveText(error.message),
+      digest: error.digest,
+    });
   }, [error]);
 
   return (

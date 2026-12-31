@@ -92,4 +92,67 @@ describe("handleRouteError", () => {
     expect(body.error.code).toBe("INTERNAL_ERROR");
     expect(consoleSpy).toHaveBeenCalledOnce();
   });
+
+  // The four cases below specifically close the gap an independent
+  // review identified: the pre-existing tests above proved a marker is
+  // absent from the CLIENT response, and that logging is narrow by
+  // FIELD NAME (never the raw error object's extra properties) - but
+  // none of them proved a marker embedded INSIDE message/stack text
+  // itself doesn't reach the server log, which is the actual threat a
+  // library- or environment-influenced error string poses. These assert
+  // the logged payload directly, not just the client response.
+  describe("sensitive content embedded in error text is redacted from server logs", () => {
+    it("a marker embedded in error.message does not reach the log", () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const marker = "token=" + "s".repeat(44);
+      handleRouteError(new Error(`Connection failed: ${marker}`));
+
+      expect(consoleSpy).toHaveBeenCalledOnce();
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(JSON.stringify(loggedPayload)).not.toContain("s".repeat(44));
+    });
+
+    it("a marker embedded in error.stack does not reach the log", () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const marker = "token=" + "s".repeat(44);
+      const error = new Error("boom");
+      error.stack = `Error: boom\n    at handler (/app/route.ts:1:1)\n    ${marker}`;
+      handleRouteError(error);
+
+      expect(consoleSpy).toHaveBeenCalledOnce();
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(JSON.stringify(loggedPayload)).not.toContain("s".repeat(44));
+    });
+
+    it("a marker embedded in structured error metadata (e.g. a Prisma-style `meta` property) does not reach the log", () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const marker = "token=" + "s".repeat(44);
+      const errorWithMeta = Object.assign(new Error("Query failed"), {
+        meta: { detail: marker },
+      });
+      handleRouteError(errorWithMeta);
+
+      expect(consoleSpy).toHaveBeenCalledOnce();
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      // Not logged at all - handleRouteError never reads `.meta` in the
+      // first place, so even an unredacted marker there can't leak.
+      expect(JSON.stringify(loggedPayload)).not.toContain("s".repeat(44));
+      expect(Object.keys(loggedPayload).sort()).toEqual(
+        ["correlationId", "message", "name", "stack"].sort(),
+      );
+    });
+
+    it("a marker embedded in a thrown non-Error string does not reach the log or the client response", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const marker = "token=" + "s".repeat(44);
+      const response = handleRouteError(`Unexpected failure: ${marker}`);
+
+      const body = await response.json();
+      expect(JSON.stringify(body)).not.toContain("s".repeat(44));
+
+      expect(consoleSpy).toHaveBeenCalledOnce();
+      const loggedPayload = consoleSpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(JSON.stringify(loggedPayload)).not.toContain("s".repeat(44));
+    });
+  });
 });
