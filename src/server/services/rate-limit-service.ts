@@ -40,16 +40,28 @@ const GLOBAL_IDENTIFIER = "*";
 
 // Registration: bcrypt hashing (see src/lib/auth/password.ts) makes each
 // successful attempt already somewhat expensive, but this check runs
-// BEFORE that work, not after. 30 registrations per 5-minute window
-// globally comfortably covers this project's own Playwright suite
-// (13 real registrations across the whole run, confirmed by counting
-// "Create account" submissions in tests/e2e/*.spec.ts) plus genuine
-// reviewer/demo traffic, while still bounding a registration-spam burst
-// to a low, fixed rate. 5 attempts per 10 minutes for the SAME email
-// specifically guards against a script retrying one address repeatedly
-// (e.g. probing whether an email is already registered) without
-// depending on the attacker reusing a client-supplied identity at all.
-const REGISTER_GLOBAL_MAX = 30;
+// BEFORE that work, not after. 100 registrations per 5-minute window
+// globally comfortably covers this project's own Playwright suite.
+//
+// An earlier, lower value (30) was sized by counting literal "Create
+// account" button-click call sites in tests/e2e/*.spec.ts directly,
+// which undercounted real traffic: several tests route registration
+// through shared helpers (registerAndExpectDashboard,
+// createFreeTwoLessonCourse) that this simple grep missed, and the real
+// count - every actual registerInstructor/registerStudent/
+// registerAndExpectDashboard call site across the whole suite - is
+// closer to 37. That real volume, run through CI's 4 parallel workers
+// (so multiple spec files' registrations land within the same few
+// minutes rather than spread evenly) plus its 2 automatic retries on
+// any failure (which both re-run a test's registration AND, once the
+// bucket is exhausted, keep failing and retrying for as long as the
+// window stays blocked), produced 9 genuine CI test failures at this
+// threshold - caught by actually running the real CI pipeline, not
+// assumed safe from a static count. 100 leaves comfortable headroom
+// over the measured real volume even under worst-case retry
+// amplification, while remaining a small, bounded number relative to
+// genuine sustained abuse traffic.
+const REGISTER_GLOBAL_MAX = 100;
 const REGISTER_GLOBAL_WINDOW_MS = 5 * 60 * 1000;
 const REGISTER_EMAIL_MAX = 5;
 const REGISTER_EMAIL_WINDOW_MS = 10 * 60 * 1000;
