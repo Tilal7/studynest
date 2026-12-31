@@ -9,15 +9,19 @@ development, design, data science and business, with registration,
 login, role-protected dashboards, full instructor course/lesson
 management, student enrolment, a lesson player with server-verified
 progress tracking, server-side search/filter/sort/pagination across the
-course catalogue, and - as of Day 6 - secure course cover-image uploads
-and a functional administrative workspace (user role management,
-course publication/deletion). This is the **Day 6** build of a 12-week
-internship project. **New here? Start with
-[`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
+course catalogue, secure course cover-image uploads and a functional
+administrative workspace (user role management, course
+publication/deletion), and - as of Day 7 - registration/login rate
+limiting, hardened request/CORS validation, global error boundaries, a
+branded 404, security headers and a Content Security Policy, a
+genuinely isolated automated-test environment, and an evidence-based
+security review (see [`docs/SECURITY.md`](docs/SECURITY.md)). This is
+the **Day 7** build of a 12-week internship project. **New here? Start
+with [`docs/REVIEWER_GUIDE.md`](docs/REVIEWER_GUIDE.md).**
 
 ![StudyNest homepage](docs/screenshots/home-desktop.png)
 
-## Features implemented (Day 1 + Day 2 + Day 3 + Day 4 + Day 5 + Day 6)
+## Features implemented (Day 1 + Day 2 + Day 3 + Day 4 + Day 5 + Day 6 + Day 7)
 
 **Day 1 — catalogue and database:**
 
@@ -163,14 +167,39 @@ internship project. **New here? Start with
   confirmation that discloses its real consequences (lessons,
   enrolments, completion history, cover removal).
 
-Unit, integration and Playwright end-to-end tests cover all six days; a
-GitHub Actions CI workflow runs all of them on every push, with a
-freshly generated (never hardcoded) `AUTH_SECRET` per run.
+**Day 7 — testing, error handling and security hardening:**
 
-Not implemented yet (by design - this is scoped to Day 6, not Day 7):
-broader testing/error-handling/security-hardening beyond what Day 6
-directly requires. See
-[Day 1-6 scope and limitations](#day-1-6-scope-and-limitations).
+- A genuinely isolated automated-test environment: a dedicated
+  temporary SQLite database, uploads directory, `AUTH_SECRET`, and
+  port for every Playwright run — it never touches a developer's real
+  `prisma/dev.db` or `uploads/` directory.
+- Registration and login rate limiting (distinct global and per-email
+  buckets), layered on top of the existing per-account brute-force
+  lockout, atomic under concurrency and checked before any password
+  hashing runs.
+- Hardened `AUTH_SECRET`/`APP_URL` validation (rejects the public
+  placeholder, an under-length secret, and a production deployment
+  that would issue cookies without `Secure`), a real CORS/CSRF
+  Origin-validation bypass found and fixed, and a JSON body parser
+  that enforces its size ceiling on the real byte stream rather than a
+  trusted `Content-Length` header.
+- A four-level error-boundary hierarchy (root, `(site)`, global, plus
+  a branded 404) and a narrow, correlation-ID-based server error log
+  that never echoes raw error detail to the client.
+- Global security headers and a Content Security Policy, verified
+  across the app's main journeys with zero CSP violations.
+- A full, evidence-based security review —
+  [`docs/SECURITY.md`](docs/SECURITY.md) — including a Git-history
+  secrets audit (Gitleaks, zero findings) and a three-role manual test
+  checklist — [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md).
+
+Unit, integration and Playwright end-to-end tests cover all seven
+days; a GitHub Actions CI workflow runs all of them on every push,
+with a freshly generated (never hardcoded) `AUTH_SECRET` per run.
+
+Not implemented yet (by design - this is scoped to Day 7, not Day 8):
+payments, checkout, and email notifications. See
+[Day 1-7 scope and limitations](#day-1-7-scope-and-limitations).
 
 ## Technology stack
 
@@ -353,14 +382,29 @@ can never edit, publish, delete, or manage lessons in another's course.
 npm run lint          # ESLint
 npm run format:check  # Prettier
 npm run typecheck     # tsc --noEmit
-npm run test          # Vitest: unit + integration (real, disposable SQLite databases)
-npm run test:e2e      # Playwright: Desktop Chrome + Mobile Safari against the production build
+npm run test          # Vitest: unit + integration (real, disposable SQLite databases) - 370 tests
+npm run test:e2e      # Playwright: Desktop Chrome + Mobile Safari against the production build - 196 tests
 ```
+
+`npm run test` and `npm run test:e2e` are two separate, single
+commands — there is no combined script, so both are documented here
+exactly as run. Every Vitest integration test provisions its own
+disposable SQLite database (never `prisma/dev.db`); every Playwright
+run provisions its own temporary database, uploads directory,
+`AUTH_SECRET`, and port (`tests/e2e/prepare-test-env.ts`) before the
+production server under test is ever started — a run never touches a
+developer's real `prisma/dev.db` or `uploads/` directory, and
+`test:e2e` builds the production bundle itself first, so no separate
+build step is required beforehand.
 
 Actual results from the most recent run of every command above —
 including the required duplicate-enrolment/duplicate-slug/invalid-progress
-rejection tests and a live database-write verification — are recorded in
-[`docs/QA_REPORT.md`](docs/QA_REPORT.md).
+rejection tests, a live database-write verification, and the Day 7
+security-regression suite — are recorded in
+[`docs/QA_REPORT.md`](docs/QA_REPORT.md). The full, evidence-based
+security review is [`docs/SECURITY.md`](docs/SECURITY.md); the
+three-role manual test checklist is
+[`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md).
 
 ## Architecture
 
@@ -370,7 +414,7 @@ considerations. See [`docs/AUTH.md`](docs/AUTH.md) specifically for
 authentication. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for
 coding conventions.
 
-## Day 1-6 scope and limitations
+## Day 1-7 scope and limitations
 
 **Implemented:** database schema + migrations, seed data, registration,
 login, logout, sessions, brute-force protection, role-protected
@@ -383,24 +427,29 @@ consistent across the dashboard, course page, and player, course
 discovery (search, category/level filters, sorting, pagination) backed
 entirely by server-side database queries, validated course cover-image
 upload/replace/remove with consistent display everywhere a course
-appears, and a functional administrative workspace (overview, users
-with guarded role changes, courses with publish/unpublish/delete) — see
-`docs/AUTH.md` §19, `docs/API.md`, `docs/UPLOADS.md`, and
-`docs/ADMIN.md` for the full, current list of known limitations (e.g.
-no email verification, no password reset, no locale-aware title-sort
-collation, cover storage is local-filesystem-only and not
-deployment-persistent, no general user-account deletion, no orphan
-cover-file cleanup job).
+appears, a functional administrative workspace (overview, users
+with guarded role changes, courses with publish/unpublish/delete),
+registration/login rate limiting, hardened request/CORS validation,
+global error boundaries and a branded 404, security headers and a
+Content Security Policy, a genuinely isolated automated-test
+environment, and a full evidence-based security review — see
+`docs/AUTH.md` §19, `docs/API.md`, `docs/UPLOADS.md`, `docs/ADMIN.md`,
+and `docs/SECURITY.md` §25 for the full, current list of known
+limitations (e.g. no email verification, no password reset, no
+locale-aware title-sort collation, cover storage is
+local-filesystem-only and not deployment-persistent, no general
+user-account deletion, no orphan cover-file cleanup job, rate limiting
+uses global rather than true per-client buckets, and the CSP still
+requires `'unsafe-inline'` for script/style sources).
 
 **Not implemented** — and nothing fakes them: payments of any kind
 (enrolment is always instant and free of real payment collection,
 regardless of a course's listed price), administrator-authored courses
 (admins manage existing instructor-authored courses, but don't create
 new ones under their own session — see `docs/API.md` §14 for why), and
-broader testing/error-handling/security hardening beyond what Day 6
-directly requires (explicitly scoped to Day 7, not implemented early).
-Non-enrolled students and guests see lesson titles only, never lesson
-content or a real video.
+email notifications of any kind — all explicitly scoped to Day 8, not
+implemented early. Non-enrolled students and guests see lesson titles
+only, never lesson content or a real video.
 
 ## Credits
 
