@@ -2500,7 +2500,30 @@ precondition check, asserting both the real `404` status and the
 branded not-found heading. Full writeup and the complete corrected
 checklist: `docs/MANUAL_TESTS.md`.
 
-### 44.4 Regression after these fixes
+### 44.4 Final gitleaks rescan surfaced one true finding: a test fixture, not a secret
+
+Rerunning the mandated final Git-history secrets scan (§21) against the
+86-commit history produced by the three fixes above - the first rescan
+genuinely run AFTER this review's own fixes were committed, as the
+review itself required - surfaced one real hit: Gitleaks' built-in
+`jwt` rule matched the synthetic JWT-shaped fixture in
+`tests/unit/redact.test.ts`'s "redacts a JWT-shaped token" case.
+Confirmed not a real credential - it is a fixture written directly in
+that test to exercise `redactSensitiveText`'s own JWT-detection rule
+(§44.1), never used to authenticate anything, and unavoidable by
+construction: testing "a JWT-shaped string gets redacted" requires a
+fixture that looks like a JWT to any JWT-pattern detector, including
+Gitleaks' own.
+
+**Resolved with a narrow, documented allowlist, not a broad
+exclusion**: `.gitleaks.toml` (new, tracked) extends Gitleaks' default
+rule set unchanged and adds exactly one allowlist regex matching that
+one literal fixture string - not the file, not the `jwt` rule
+generally. Rerunning the scan with `--config .gitleaks.toml` against
+the same history now reports zero leaks. Full reasoning: `docs/SECURITY.md`
+§21.
+
+### 44.5 Regression after these fixes
 
 ```
 npm run lint            # Pass - 0 errors, 0 warnings

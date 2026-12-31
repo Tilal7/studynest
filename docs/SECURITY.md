@@ -768,31 +768,51 @@ header inspection against a running server.
 
 ## 21. Git-history secrets audit
 
-**Severity**: N/A for this repository's actual result (zero findings);
-the audit itself addresses a Critical-severity risk class if it had
-found anything. **Status**: Confirmed clean.
+**Severity**: N/A for this repository's actual result (zero genuine
+findings); the audit itself addresses a Critical-severity risk class if
+it had found anything. **Status**: Confirmed clean, with one documented
+false-positive allowlist entry.
 
 Full, non-shallow, single-branch history scanned with **Gitleaks
 v8.30.1** (the real, current stable release — verified via `gitleaks
 version` before use, not assumed), using:
 
 ```
-gitleaks git --log-opts="--all" --redact --report-format json \
-  --report-path <report>.json --exit-code 0 .
+gitleaks git --log-opts="--all" --redact --config .gitleaks.toml \
+  --report-format json --report-path <report>.json --exit-code 0 .
 ```
 
-Run three times: once as a baseline before this day's code changes (67
-commits scanned, zero leaks), once after the security-hardening work
-and the CI-failure fixes (77 commits, zero leaks), and once more as the
-final, authoritative scan immediately before packaging this
-submission, against the actual final commit (81 commits scanned, zero
-leaks, report body `[]` every time). `--redact` ensures no matched
-secret value — had one been found — would ever be printed to the
-console or written into the report; only the `--exit-code 0` policy
-lets the scan complete and report findings without treating a hit as a
-hard CI failure sight-unseen. No allowlist entries were needed — zero
-matches means nothing had to be classified as an accepted placeholder
-in the first place.
+Run four times across this day's work: a baseline before any Day 7
+code changes (67 commits, zero leaks), one after the security-hardening
+work and the CI-failure fixes (77 commits, zero leaks), one immediately
+before the first packaging pass (81 commits, zero leaks), and one more
+after the independent-review fixes in §24's table above (86 commits).
+That last run surfaced one real finding, not a leak: Gitleaks' own
+built-in `jwt` rule flagged the synthetic test fixture in
+`tests/unit/redact.test.ts`'s "redacts a JWT-shaped token" case. This
+is not a real credential — it is a fixture written directly in that
+test file to exercise `redactSensitiveText`'s own JWT-detection rule,
+never used to authenticate anything, with a "payload" segment that
+decodes to nothing meaningful (a well-known joke placeholder string).
+It is, by construction, unavoidable: testing "a JWT-shaped string gets
+redacted" requires a fixture matching the same three-segment
+base64url shape real JWTs (and any JWT pattern-detector, including
+Gitleaks' own) look for.
+
+**Resolved with a narrow, documented allowlist entry, not a broad
+exclusion**: `.gitleaks.toml` (new, tracked, part of this submission)
+extends Gitleaks' default rule set unchanged and adds exactly one
+allowlist regex matching that one literal fixture string — not the
+whole file, not the `jwt` rule generally, not a path-wide exclusion.
+Re-running the exact scan command above with `--config .gitleaks.toml`
+against the same 86-commit history now correctly reports zero leaks
+(`[]`), while still fully scanning every other line of every other
+file, including every other place in this project's own `redact.ts`
+and its tests. `--redact` ensures no matched secret value — had one
+been found — would ever be printed to the console or written into the
+report; only the `--exit-code 0` policy lets the scan complete and
+report findings without treating a hit as a hard CI failure
+sight-unseen.
 
 **If a genuine credential had been found**: the documented response
 would be — rotate the real credential immediately at its source (not

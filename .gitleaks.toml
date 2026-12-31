@@ -1,0 +1,33 @@
+title = "StudyNest Gitleaks configuration"
+
+# Extends gitleaks' own maintained default rule set - this project adds
+# no custom detection rules, only a single, narrow, documented
+# allowlist entry below for one confirmed false positive. See
+# docs/SECURITY.md "Git-history secrets audit" for the full scan
+# command/version/history and docs/QA_REPORT.md §44.1 for how this
+# entry was found and verified.
+[extend]
+useDefault = true
+
+# tests/unit/redact.test.ts, "redacts a JWT-shaped token": a synthetic
+# test fixture for redactSensitiveText's own JWT-detection rule
+# (src/lib/security/redact.ts). Testing "a JWT-shaped string gets
+# redacted" necessarily requires a fixture matching the same
+# three-segment base64url shape real JWTs (and Gitleaks' own built-in
+# "jwt" rule) look for - any valid fixture for this test will, by
+# construction, look like a JWT to any JWT-pattern detector, including
+# this one. It is NOT a real token: it was written directly in this
+# test file for this sole purpose, was never used to authenticate
+# anything, grants no access to anything, and its "payload" segment
+# decodes to nothing meaningful (the trailing segment is the well-known
+# YouTube video id for a joke video, not a real token signature).
+#
+# Scoped as narrowly as the tool allows: an EXACT match of this one
+# literal string, not a path-wide or rule-wide exclusion - any other
+# secret-shaped content anywhere else in this file, or anywhere else in
+# the repository, is still fully scanned and would still be flagged.
+[[allowlists]]
+description = "Synthetic JWT-shaped fixture in redact.test.ts - not a real token, see comment above"
+regexes = [
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dQw4w9WgXcQ-dQw4w9WgXcQdQw4w9WgXcQ''',
+]
