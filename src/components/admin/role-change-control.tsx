@@ -79,7 +79,11 @@ export function RoleChangeControl({
       return;
     }
 
-    let body: { success: boolean; data?: { user: { role: Role } }; error?: { message: string } };
+    let body: {
+      success: boolean;
+      data?: { user: { role: Role } };
+      error?: { message: string };
+    };
     try {
       body = await response.json();
     } catch {

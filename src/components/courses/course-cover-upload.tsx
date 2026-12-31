@@ -93,9 +93,11 @@ export function CourseCoverUpload({
   // must not be confused with a genuine network failure - they need
   // different messages, since "could not reach the server" is actively
   // wrong when the server was reached and simply errored.
-  async function parseJsonResponse(
-    response: Response,
-  ): Promise<{ success: boolean; data?: { cover: CourseCoverDTO }; error?: { message: string } } | null> {
+  async function parseJsonResponse(response: Response): Promise<{
+    success: boolean;
+    data?: { cover: CourseCoverDTO };
+    error?: { message: string };
+  } | null> {
     try {
       return await response.json();
     } catch {

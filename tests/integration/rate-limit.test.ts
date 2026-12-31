@@ -35,8 +35,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL = dbUrl;
   setupClient = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: dbUrl }) });
 
-  ({ rateLimitRepository } =
-    await import("@/server/repositories/rate-limit-repository"));
+  ({ rateLimitRepository } = await import("@/server/repositories/rate-limit-repository"));
   ({ checkRegistrationRateLimit, checkLoginRateLimit } =
     await import("@/server/services/rate-limit-service"));
 });
