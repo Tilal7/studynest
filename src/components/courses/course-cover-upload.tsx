@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Category } from "@prisma/client";
 import type { CourseCoverDTO } from "@/types/course";
@@ -30,6 +31,7 @@ export function CourseCoverUpload({
   initialCover: CourseCoverDTO | null;
   category: Category;
 }) {
+  const router = useRouter();
   const [cover, setCover] = useState(initialCover);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [hasPendingFile, setHasPendingFile] = useState(false);
@@ -87,57 +89,97 @@ export function CourseCoverUpload({
     setStatus("idle");
   }
 
+  // A non-JSON body (e.g. a proxy's HTML error page in front of a 500)
+  // must not be confused with a genuine network failure - they need
+  // different messages, since "could not reach the server" is actively
+  // wrong when the server was reached and simply errored.
+  async function parseJsonResponse(
+    response: Response,
+  ): Promise<{ success: boolean; data?: { cover: CourseCoverDTO }; error?: { message: string } } | null> {
+    try {
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
+
   async function handleUpload() {
     const file = inputRef.current?.files?.[0];
     if (!file) return;
 
     setStatus("uploading");
     setMessage(null);
+    let response: Response;
     try {
       const formData = new FormData();
       formData.set("cover", file);
-      const response = await fetch(`/api/courses/${slug}/cover`, {
+      response = await fetch(`/api/courses/${slug}/cover`, {
         method: "POST",
         body: formData,
       });
-      const body = await response.json();
-      if (!response.ok || !body.success) {
-        setStatus("error");
-        setMessage(body?.error?.message ?? "This image could not be uploaded.");
-        return;
-      }
-
-      setCover(body.data.cover);
-      resetPreview();
-      if (inputRef.current) inputRef.current.value = "";
-      setStatus("success");
-      setMessage("Cover image saved.");
     } catch {
       setStatus("error");
       setMessage("Could not reach the server. Please try again.");
+      return;
     }
+
+    if (response.status === 401) {
+      router.push("/login");
+      return;
+    }
+
+    const body = await parseJsonResponse(response);
+    if (!body) {
+      setStatus("error");
+      setMessage("The server returned an unexpected response. Please try again.");
+      return;
+    }
+    if (!response.ok || !body.success) {
+      setStatus("error");
+      setMessage(body.error?.message ?? "This image could not be uploaded.");
+      return;
+    }
+
+    setCover(body.data!.cover);
+    resetPreview();
+    if (inputRef.current) inputRef.current.value = "";
+    setStatus("success");
+    setMessage("Cover image saved.");
   }
 
   async function handleRemove() {
     setStatus("removing");
     setMessage(null);
+    let response: Response;
     try {
-      const response = await fetch(`/api/courses/${slug}/cover`, { method: "DELETE" });
-      const body = await response.json();
-      if (!response.ok || !body.success) {
-        setStatus("error");
-        setMessage(body?.error?.message ?? "Could not remove the cover image.");
-        return;
-      }
-      setCover(null);
-      resetPreview();
-      if (inputRef.current) inputRef.current.value = "";
-      setStatus("success");
-      setMessage("Cover image removed.");
+      response = await fetch(`/api/courses/${slug}/cover`, { method: "DELETE" });
     } catch {
       setStatus("error");
       setMessage("Could not reach the server. Please try again.");
+      return;
     }
+
+    if (response.status === 401) {
+      router.push("/login");
+      return;
+    }
+
+    const body = await parseJsonResponse(response);
+    if (!body) {
+      setStatus("error");
+      setMessage("The server returned an unexpected response. Please try again.");
+      return;
+    }
+    if (!response.ok || !body.success) {
+      setStatus("error");
+      setMessage(body.error?.message ?? "Could not remove the cover image.");
+      return;
+    }
+    setCover(null);
+    resetPreview();
+    if (inputRef.current) inputRef.current.value = "";
+    setStatus("success");
+    setMessage("Cover image removed.");
   }
 
   const isBusy = status === "uploading" || status === "removing";

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Role } from "@prisma/client";
 import { cn } from "@/lib/cn";
@@ -33,6 +34,7 @@ export function RoleChangeControl({
   currentRole: Role;
   userName: string;
 }) {
+  const router = useRouter();
   const [role, setRole] = useState(currentRole);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{
@@ -52,30 +54,54 @@ export function RoleChangeControl({
 
     setPending(true);
     setMessage(null);
+    let response: Response;
     try {
-      const response = await fetch(`/api/admin/users/${userId}/role`, {
+      response = await fetch(`/api/admin/users/${userId}/role`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: nextRole }),
       });
-      const body = await response.json();
-      if (!response.ok || !body.success) {
-        setMessage({
-          kind: "error",
-          text: body?.error?.message ?? "This role change could not be completed.",
-        });
-        return;
-      }
-      setRole(body.data.user.role as Role);
-      setMessage({ kind: "success", text: `Role updated to ${roleLabel[nextRole]}.` });
     } catch {
       setMessage({
         kind: "error",
         text: "Could not reach the server. Please try again.",
       });
-    } finally {
       setPending(false);
+      return;
     }
+
+    if (response.status === 401) {
+      // The admin's own session expired or was revoked mid-page - an
+      // inline per-row message here would wrongly suggest only this
+      // one change failed, when nothing on the page will work until
+      // they sign in again.
+      router.push("/login");
+      return;
+    }
+
+    let body: { success: boolean; data?: { user: { role: Role } }; error?: { message: string } };
+    try {
+      body = await response.json();
+    } catch {
+      setMessage({
+        kind: "error",
+        text: "The server returned an unexpected response. Please try again.",
+      });
+      setPending(false);
+      return;
+    }
+
+    if (!response.ok || !body.success) {
+      setMessage({
+        kind: "error",
+        text: body.error?.message ?? "This role change could not be completed.",
+      });
+      setPending(false);
+      return;
+    }
+    setRole(body.data!.user.role);
+    setMessage({ kind: "success", text: `Role updated to ${roleLabel[nextRole]}.` });
+    setPending(false);
   }
 
   return (
