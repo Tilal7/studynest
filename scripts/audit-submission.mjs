@@ -102,6 +102,16 @@ const ALLOWLISTED_VALUES = [
   "StudyNest123!",
   "StudyNestAdmin123!",
   "replace-with-a-secure-random-secret",
+  // tests/unit/redact.test.ts exercises redactSensitiveText's own
+  // secret-SHAPE detection rules (src/lib/security/redact.ts) - doing
+  // so requires fixtures that genuinely match those shapes, which this
+  // same content-pattern scan (by design) also flags. Neither is a real
+  // credential: the PEM block is a truncated, non-functional stub, and
+  // AKIAIOSFODNN7EXAMPLE is AWS's own publicly documented example key
+  // (ends in "EXAMPLE" for exactly this reason - AWS ships it in their
+  // own docs as a non-functional placeholder).
+  "-----BEGIN RSA PRIVATE KEY-----",
+  "AKIAIOSFODNN7EXAMPLE",
 ];
 
 const CONTENT_PATTERNS = [

@@ -839,6 +839,20 @@ placeholder) explicitly allowlisted so they report as "allowlisted"
 rather than as findings. Run again as part of this day's final
 packaging step (docs/QA_REPORT.md records the actual output).
 
+**A third false-positive allowlist entry, found alongside the Gitleaks
+one (§21)**: re-running this script after adding `tests/unit/redact.test.ts`
+flagged that same file's PEM-private-key and AWS-access-key-id test
+fixtures - this script has its own, independent copy of those
+secret-shape patterns, so the same unavoidable "a fixture that tests
+secret-shape detection necessarily looks like that shape to any other
+scanner" issue applied here too. Both are confirmed non-functional (a
+truncated, incomplete PEM stub; `AKIAIOSFODNN7EXAMPLE`, AWS's own
+publicly documented example key, deliberately ending in "EXAMPLE") and
+added to the script's existing `ALLOWLISTED_VALUES` array alongside the
+pre-existing demo-password/placeholder entries - the same mechanism,
+not a new one, and still a literal, exact-value match rather than a
+broad pattern or path exclusion.
+
 ## 23. Dependency and CI review
 
 **Severity**: Low (a moderate-severity advisory in a dev-only
