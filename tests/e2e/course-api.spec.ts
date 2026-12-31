@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { TEST_BASE_URL } from "./test-env";
 
 /**
  * Exercises the actual Day 3 REST API over real HTTP, with real
@@ -86,7 +87,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
     request,
   }) => {
     const response = await request.post("/api/courses", {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {
         title: "Should Never Be Created",
         description: "This request carries no session cookie at all.",
@@ -102,7 +103,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("a student's POST is rejected with 403", async () => {
     const response = await pageStudent.request.post("/api/courses", {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {
         title: "Student Should Not Create This",
         description: "Students cannot create or manage courses in this platform.",
@@ -146,7 +147,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("instructor A creates a valid draft course - 201 with the created DTO", async () => {
     const response = await pageA.request.post("/api/courses", {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {
         title: "API Lifecycle Test Course",
         description: "A course created purely to exercise the REST API end to end.",
@@ -164,7 +165,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("a request with an unexpected privileged field is rejected with 400 VALIDATION_ERROR, not silently stripped", async () => {
     const response = await pageA.request.post("/api/courses", {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {
         title: "Forged Owner Attempt",
         description: "This request tries to forge an instructorId field directly.",
@@ -185,7 +186,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
     // JSON), which would defeat the point of this test. A Buffer is
     // sent as the literal raw bytes on the wire - genuinely malformed.
     const response = await pageA.request.post("/api/courses", {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: Buffer.from("{ this is not valid json"),
     });
     expect(response.status()).toBe(400);
@@ -193,12 +194,39 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
     expect(body.error.code).toBe("INVALID_REQUEST");
   });
 
-  test("a non-JSON content type is rejected with 400", async () => {
+  test("a non-JSON content type is rejected with 415 UNSUPPORTED_MEDIA_TYPE", async () => {
+    // Day 7: the generic JSON body reader now distinguishes "wrong
+    // Content-Type" (415, a media-type problem) from "right Content-Type
+    // but malformed/oversized body" (400/413) - see docs/API.md.
     const response = await pageA.request.post("/api/courses", {
-      headers: { "content-type": "text/plain", origin: "http://localhost:3000" },
+      headers: { "content-type": "text/plain", origin: TEST_BASE_URL },
       data: "title=whatever",
     });
-    expect(response.status()).toBe(400);
+    expect(response.status()).toBe(415);
+    const body = await response.json();
+    expect(body.error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  test("a JSON body over the 100,000-byte ceiling is rejected with 413, not buffered and validated", async () => {
+    // The body is well-formed JSON and would otherwise fail Zod
+    // validation (description far exceeds its own field limit) - the
+    // point is that the SIZE ceiling rejects it first, via the actual
+    // streaming byte count, not Content-Length alone (a correct
+    // Content-Length is sent here deliberately, since the goal is
+    // proving the ceiling itself works, not testing a lied-about header).
+    const response = await pageA.request.post("/api/courses", {
+      headers: jsonHeaders(TEST_BASE_URL),
+      data: {
+        title: "Oversized Body Course",
+        description: "x".repeat(150_000),
+        category: "DEVELOPMENT",
+        level: "BEGINNER",
+        priceCents: 1000,
+      },
+    });
+    expect(response.status()).toBe(413);
+    const body = await response.json();
+    expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
   });
 
   test("the owner can read their own draft - 200", async () => {
@@ -220,7 +248,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("instructor B cannot update instructor A's draft - 404, concealed", async () => {
     const response = await pageB.request.patch(`/api/courses/${slug}`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { title: "Hijacked By B" },
     });
     expect(response.status()).toBe(404);
@@ -228,7 +256,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("the owner updates the course - 200, field preserved", async () => {
     const response = await pageA.request.patch(`/api/courses/${slug}`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { title: "API Lifecycle Test Course (Updated)" },
     });
     expect(response.status()).toBe(200);
@@ -239,7 +267,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("an empty update body is rejected with 400", async () => {
     const response = await pageA.request.patch(`/api/courses/${slug}`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {},
     });
     expect(response.status()).toBe(400);
@@ -247,14 +275,14 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("the owner adds two lessons - 201 each, sequential positions", async () => {
     const first = await pageA.request.post(`/api/courses/${slug}/lessons`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { title: "First Lesson", content: "Content for the very first lesson here." },
     });
     expect(first.status()).toBe(201);
     lessonId = (await first.json()).data.id;
 
     const second = await pageA.request.post(`/api/courses/${slug}/lessons`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: {
         title: "Second Lesson",
         content: "Content for the second lesson added here.",
@@ -269,7 +297,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
     request,
   }) => {
     await pageA.request.patch(`/api/courses/${slug}/publication`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { action: "PUBLISH" },
     });
 
@@ -290,7 +318,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("reordering with a foreign-course lesson id is rejected with 400, and existing order is untouched", async () => {
     const response = await pageA.request.patch(`/api/courses/${slug}/lessons/reorder`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { lessonIds: [secondLessonId, "not-a-real-lesson-id-from-anywhere"] },
     });
     expect(response.status()).toBe(400);
@@ -305,7 +333,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("a valid reorder swaps the two lessons - 200, persisted", async () => {
     const response = await pageA.request.patch(`/api/courses/${slug}/lessons/reorder`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { lessonIds: [secondLessonId, lessonId] },
     });
     expect(response.status()).toBe(200);
@@ -321,14 +349,14 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
   test("instructor B cannot delete or reorder lessons in instructor A's now-published course - 403 (existence is public)", async () => {
     const deleteResponse = await pageB.request.delete(
       `/api/courses/${slug}/lessons/${lessonId}`,
-      { headers: jsonHeaders("http://localhost:3000") },
+      { headers: jsonHeaders(TEST_BASE_URL) },
     );
     expect(deleteResponse.status()).toBe(403);
 
     const reorderResponse = await pageB.request.patch(
       `/api/courses/${slug}/lessons/reorder`,
       {
-        headers: jsonHeaders("http://localhost:3000"),
+        headers: jsonHeaders(TEST_BASE_URL),
         data: { lessonIds: [lessonId, secondLessonId] },
       },
     );
@@ -339,7 +367,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
     const response = await pageA.request.delete(
       `/api/courses/${slug}/lessons/${lessonId}`,
       {
-        headers: jsonHeaders("http://localhost:3000"),
+        headers: jsonHeaders(TEST_BASE_URL),
       },
     );
     expect(response.status()).toBe(200);
@@ -350,7 +378,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("the owner unpublishes, and the course disappears from the public catalogue immediately", async () => {
     await pageA.request.patch(`/api/courses/${slug}/publication`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
       data: { action: "UNPUBLISH" },
     });
 
@@ -381,7 +409,7 @@ test.describe.serial("Course API - full lifecycle and ownership", () => {
 
   test("the owner deletes the course - 200, and it is gone (404) afterward", async () => {
     const response = await pageA.request.delete(`/api/courses/${slug}`, {
-      headers: jsonHeaders("http://localhost:3000"),
+      headers: jsonHeaders(TEST_BASE_URL),
     });
     expect(response.status()).toBe(200);
 

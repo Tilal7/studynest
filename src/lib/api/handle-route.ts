@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import { NextResponse } from "next/server";
 import { ServiceError } from "./service-error";
@@ -30,10 +31,25 @@ export function handleRouteError(error: unknown): NextResponse<ApiError> {
     );
   }
 
-  console.error("[api] unexpected error", error);
+  // Day 7: logs a deliberately NARROW projection, never the raw error
+  // object. A Prisma error's own properties (`meta`, `clientVersion`,
+  // the raw query in some driver-adapter error shapes) can carry bound
+  // argument values that originated from user input - logging the whole
+  // object would put that into server logs unredacted. `name`/`message`/
+  // `stack` are standard `Error` fields intended for diagnosis and don't
+  // carry request data by construction; the correlation id lets a
+  // reviewer match this log line to the generic client-facing message
+  // without the response itself revealing anything internal.
+  const correlationId = randomUUID();
+  console.error("[api] unexpected error", {
+    correlationId,
+    name: error instanceof Error ? error.name : typeof error,
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
   return apiErrorResponse(
     "INTERNAL_ERROR",
-    "Something went wrong. Please try again.",
+    `Something went wrong. Please try again. (ref: ${correlationId})`,
     500,
   );
 }
