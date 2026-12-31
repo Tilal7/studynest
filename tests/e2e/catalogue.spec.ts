@@ -98,7 +98,7 @@ test.describe("Catalogue discovery", () => {
       "/?search=python&category=DATA_SCIENCE&level=BEGINNER&sort=price-asc",
     );
     await page.getByRole("button", { name: "Reset all" }).click();
-    await expect(page).toHaveURL("http://localhost:3000/");
+    await expect(page).toHaveURL("/");
   });
 
   test("sorting price ascending and descending reorders a known, stable result set", async ({
@@ -121,7 +121,7 @@ test.describe("Catalogue discovery", () => {
     await page.goto("/?search=zzzznonexistentkeyword");
     await expect(page.getByText("No courses match these filters")).toBeVisible();
     await page.getByRole("link", { name: "Clear filters" }).click();
-    await expect(page).toHaveURL("http://localhost:3000/");
+    await expect(page).toHaveURL("/");
     await expect(page.getByText("No courses match these filters")).toHaveCount(0);
   });
 
@@ -203,10 +203,10 @@ test.describe("Catalogue discovery", () => {
       await page.goto("/?category=DATA_SCIENCE");
       await page.getByLabel("Search courses").pressSequentially("stale", { delay: 20 });
       await page.getByRole("button", { name: "Reset all" }).click();
-      await expect(page).toHaveURL("http://localhost:3000/");
+      await expect(page).toHaveURL("/");
 
       await page.waitForTimeout(600);
-      await expect(page).toHaveURL("http://localhost:3000/");
+      await expect(page).toHaveURL("/");
       await expect(page.getByLabel("Search courses")).toHaveValue("");
     });
 
@@ -339,9 +339,7 @@ test.describe("Catalogue discovery", () => {
       // Exactly 2 Business/Beginner courses fit on a single page -
       // page=1 is already correct and must not be redirected away.
       await page.goto("/?category=BUSINESS&level=BEGINNER&page=1");
-      await expect(page).toHaveURL(
-        "http://localhost:3000/?category=BUSINESS&level=BEGINNER&page=1",
-      );
+      await expect(page).toHaveURL("/?category=BUSINESS&level=BEGINNER&page=1");
     });
 
     test("a huge page on a zero-result search does not redirect and still shows the empty state", async ({
