@@ -411,34 +411,80 @@ would exercise still returns one of the documented codes with no raw
 internals — verified directly by `tests/unit/handle-route.test.ts` and
 every e2e/API test exercising a failure path.
 
-## 14. Safe server-side error logging (a real gap found and fixed)
+## 14. Safe server-side error logging (two real gaps found and fixed, the second by an independent review)
 
 **Severity**: Medium (potential sensitive-data exposure in server
 logs, not to the client — a defence-in-depth gap rather than a direct
 client-facing leak). **Status**: Confirmed and fixed.
 
-`handleRouteError`'s unexpected-error branch previously logged the
-**raw thrown error object** directly
+**Gap 1 (original Day 7 work)**: `handleRouteError`'s unexpected-error
+branch previously logged the **raw thrown error object** directly
 (`console.error(error)`). Some error shapes — notably a Prisma driver
 error's `meta` field — can carry bound query argument values that
 originated from user input. Logging the whole object risks writing
 that into server logs unredacted, even though the client-facing
-response was already safe.
+response was already safe. **Fix**: logs a fixed, narrow projection —
+`name`, `message`, `stack`, plus a generated `correlationId` — never
+the raw object or its extra properties.
 
-**Fix**: `src/lib/api/handle-route.ts` now logs a fixed, narrow
-projection — `name`, `message`, `stack`, plus a generated
-`correlationId` — never the raw object or its extra properties. The
-client-facing message gains an opaque `(ref: <uuid>)` suffix so a
-reviewer can match a report to its server log line without the
-response itself revealing anything.
+**Gap 2 (found by an independent review of the above fix)**: narrowing
+to `name`/`message`/`stack` by FIELD NAME is not the same as "effective
+redaction." Those are standard `Error` properties and don't carry
+_structured_ request data by construction, but their TEXT content is
+not guaranteed sensitive-value-free: a library can still embed an
+attacker- or environment-influenced value directly inside its error
+`message` or `stack` (a malformed-URL error echoing its input, a driver
+error whose text happens to include a bound parameter), and a thrown
+non-Error value can be any string at all. The original tests proved a
+marker was absent from the CLIENT response and that logging was narrow
+by field name — they did not prove a marker embedded INSIDE the message
+or stack text itself was absent from the actual server log, which is
+the real threat this class of bug poses.
 
-**Tests**: `tests/unit/handle-route.test.ts` — a synthetic marker
-standing in for a sensitive value is placed both in a thrown `Error`'s
-message and in a Prisma-style error's `meta` property; both tests
-assert the marker never appears in the client response, and that the
-logged payload's keys are _exactly_ `["correlationId", "message",
-"name", "stack"]` — no `meta`, no extra properties, proven by key-set
-equality rather than merely checking the marker's absence.
+**Fix**: `src/lib/security/redact.ts` (new) is a small, pure,
+pattern-based redaction function — PEM private key blocks, AWS access
+keys, GitHub tokens, JWT-shaped tokens, `Bearer`/`Authorization`
+headers, explicit `password=`/`secret=`/`token=`-style assignments,
+connection-string credentials, and a deliberately broad generic
+backstop for any 40+ character token-alphabet run (this project's own
+session tokens and `AUTH_SECRET` are exactly that shape) — plus a fixed
+length cap so one runaway message/stack can't blow up log storage.
+Applied to `error.message`/`error.stack` before they reach any log
+line, everywhere this project logs an error:
+
+- `src/lib/api/handle-route.ts` (the API route error funnel, §13).
+- `src/server/media/cover-storage.ts` (`deleteCoverFile`'s failure
+  log — a Node `fs` error's message can include the full resolved
+  filesystem path and other environment detail that doesn't belong in
+  a log line without review, even though the validated `key` itself
+  carries no injection risk).
+- All three client-side error boundaries (`src/app/error.tsx`,
+  `src/app/(site)/error.tsx`, `src/app/global-error.tsx`, §16) — their
+  `console.error` calls log to the user's own browser console, not a
+  server log, but the same "the field name is safe, the text inside it
+  isn't" reasoning applies there too, so they're redacted identically
+  rather than treated as a lower bar just because the audience is
+  different.
+
+**Tests**: `tests/unit/redact.test.ts` (12 cases) exercises the pure
+redaction function directly — each secret shape, the generic backstop,
+truncation, and that ordinary diagnostic text is left untouched.
+`tests/unit/handle-route.test.ts` adds four cases specifically closing
+the gap the review identified: a synthetic marker embedded in
+`error.message`, in `error.stack`, in a Prisma-style `meta` property,
+and in a thrown non-Error string — each asserts the marker is absent
+from the **logged payload itself** (`consoleSpy.mock.calls`), not just
+the client response, which is the distinction the review drew.
+`tests/integration/cover-storage.test.ts` adds one case proving a real
+filesystem deletion failure is logged as a narrow `{name, message}`
+object, never the raw Node `ErrnoException`. The three client-side
+error boundaries share the identical, already-unit-tested
+`redactSensitiveText` function; a dedicated component-level test for
+each boundary was judged disproportionate (it would require adding
+`@testing-library/react` to the project purely for three near-identical
+three-line `useEffect` wrappers whose only real logic — the redaction
+itself — is already covered in isolation), and is listed here as a
+deliberate scope decision, not an oversight.
 
 ## 15. Frontend error handling (audited, two real gaps found and fixed)
 
@@ -639,6 +685,73 @@ inspection, not scripted) across instructor course-creation/edit
 forms, the lesson player, and admin role-change actions — no
 regressions found in any of these.
 
+**Development-mode compatibility (found and fixed following an
+independent review)**: the policy above was originally applied
+identically in `next dev` and production. In development, React logs
+`eval() is not supported in this environment... React requires eval()
+in development mode for various debugging features, such as
+reconstructing callstacks from a different environment` on every page
+load, because React's development build genuinely uses `eval()` for
+this — a fact confirmed directly against Next.js's own official guide
+for this exact CSP shape
+(https://nextjs.org/docs/app/guides/content-security-policy#without-nonces),
+which explicitly recommends:
+
+```js
+const isDev = process.env.NODE_ENV === "development";
+const cspHeader = `
+    default-src 'self';
+    script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""};
+    ...
+`;
+```
+
+— and separately states plainly: _"Neither React nor Next.js use `eval`
+in production by default."_ `next.config.ts` now follows this exact
+documented pattern: `'unsafe-eval'` is added to `script-src` only when
+`NODE_ENV === "development"`.
+
+Verified directly, not assumed:
+
+- **Before the fix**, a real `next dev` session against this app's
+  actual pages produced the `eval()` console error on every navigation
+  (confirmed via a real Playwright browser session with console
+  listeners attached).
+- Separately, every core interaction tested in `next dev` _before_ this
+  fix already worked despite that console error — homepage hydration,
+  client-side navigation, the search-debounce interaction, and a full
+  registration form submission all succeeded with zero functional
+  breakage. The console error was real but was not, on its own,
+  breaking the features exercised.
+- **After the fix**, the identical browser session (hydration,
+  navigation, a full registration round-trip, the search debounce) ran
+  with **zero** console errors of any kind, and `curl`-level inspection
+  confirmed the dev server's actual `Content-Security-Policy` response
+  header now includes `'unsafe-eval'` in `script-src`.
+- **Hot Module Replacement** was verified by editing a live component's
+  text while `next dev` was running and observing the dev server log a
+  genuine `✓ Compiled in 190ms` Fast Refresh rebuild, with the edited
+  text served on the very next request — HMR is unaffected by this
+  change (it was unaffected before it too; this was a verification of
+  the full picture, not just the one symptom).
+- **Production is unaffected**: a `next build && next start` against
+  the same database/environment was inspected directly, and its
+  `Content-Security-Policy` response header is **byte-for-byte
+  identical** to the policy before this fix — `script-src 'self'
+'unsafe-inline'`, no `unsafe-eval` present. `next.config.ts` is
+  evaluated fresh in each separate `next dev`/`next build`/`next start`
+  process (never shared across both the way a single long-lived Node
+  process would be), so reading `NODE_ENV` once at module-load time is
+  safe here - unlike the Prisma-client singleton hazard this project
+  found and fixed elsewhere (§3), there is no risk of one process's
+  value leaking into another's.
+
+**Tests**: `tests/unit/next-config-csp.test.ts` (3 cases) - asserts
+`script-src` includes `'unsafe-eval'` when `NODE_ENV=development`,
+never includes it when `NODE_ENV=production`, and that the rest of the
+production policy (`object-src`, `frame-ancestors`, `base-uri`,
+`form-action`) is unaffected by the development-only addition.
+
 ## 20. Protected-content caching (re-audited)
 
 **Severity**: N/A — no new finding. **Status**: Already-protected.
@@ -739,15 +852,19 @@ URL and conclusion).
 New or substantively extended test files added this day, each already
 cited by file name in the relevant section above:
 
-| File                                                 | Count          | Covers                                                            |
-| ---------------------------------------------------- | -------------- | ----------------------------------------------------------------- |
-| `tests/integration/rate-limit.test.ts`               | 11             | §6 — repository atomicity/concurrency, service scope independence |
-| `tests/unit/validate-auth-config.test.ts`            | 11             | §5 — AUTH_SECRET/APP_URL validation                               |
-| `tests/unit/mutation-request.test.ts`                | 16             | §10 (origin bypass), §11 (bounded body reads)                     |
-| `tests/unit/handle-route.test.ts`                    | 5              | §14 — safe logging/no sensitive-value echo                        |
-| `tests/e2e/security-hardening.spec.ts`               | 6 × 2 browsers | §17, §18, §19 — headers, CSP, branded 404                         |
-| `tests/e2e/admin-and-covers.spec.ts` (+1 test)       | —              | §7 — stale-session revocation                                     |
-| `tests/e2e/course-api.spec.ts` (+1 test, +1 updated) | —              | §11 — oversized-body 413, 415 contract                            |
+| File                                                 | Count          | Covers                                                                                                    |
+| ---------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| `tests/integration/rate-limit.test.ts`               | 11             | §6 — repository atomicity/concurrency, service scope independence                                         |
+| `tests/unit/validate-auth-config.test.ts`            | 11             | §5 — AUTH_SECRET/APP_URL validation                                                                       |
+| `tests/unit/mutation-request.test.ts`                | 16             | §10 (origin bypass), §11 (bounded body reads)                                                             |
+| `tests/unit/handle-route.test.ts`                    | 9              | §14 — safe logging; 4 cases added for markers embedded in message/stack/metadata/thrown strings           |
+| `tests/unit/redact.test.ts`                          | 12             | §14 — the pure redaction function's secret-shape patterns, truncation, and non-sensitive text passthrough |
+| `tests/unit/next-config-csp.test.ts`                 | 3              | §19 — `unsafe-eval` present only in development, production unaffected                                    |
+| `tests/integration/cover-storage.test.ts` (+1 test)  | —              | §14 — a real fs deletion failure is logged as a narrow, redacted projection                               |
+| `tests/e2e/security-hardening.spec.ts`               | 6 × 2 browsers | §17, §18, §19 — headers, CSP, branded 404                                                                 |
+| `tests/e2e/admin-and-covers.spec.ts` (+1 test)       | —              | §7 — stale-session revocation                                                                             |
+| `tests/e2e/course-api.spec.ts` (+1 test, +1 updated) | —              | §11 — oversized-body 413, 415 contract                                                                    |
+| `tests/e2e/course-management.spec.ts` (+1 test)      | —              | §7 — page-ROUTE-level 404 for cross-instructor draft access (found via independent review)                |
 
 All controlled-clock where a time window is involved (explicit `now:
 Date` parameters, never a real `setTimeout`/sleep) — consistent with
@@ -783,27 +900,27 @@ Stated honestly, not concealed:
 
 ## 26. Security checklist
 
-| Security control           | Implementation                                                                               | Verification evidence                                                  | Status                            | Remaining limitation                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------ |
-| Test-environment isolation | Dedicated temp DB/uploads/port/secret, fail-closed sentinels                                 | `tests/e2e/prepare-test-env.ts`; full suite run against it             | PASS                              | None known                                                         |
-| Password hashing           | bcryptjs async, cost 11, per-call salt, 72-byte rejection                                    | `tests/unit/password.test.ts`                                          | PASS                              | None known                                                         |
-| Session secret validation  | Rejects missing/placeholder/short `AUTH_SECRET`                                              | `tests/unit/validate-auth-config.test.ts`                              | PASS                              | None known                                                         |
-| Cookie Secure derivation   | `validateAppUrl`, hard-fails prod+non-https+non-loopback                                     | `tests/unit/validate-auth-config.test.ts`                              | PASS                              | Deployer must still set `APP_URL` correctly; not auto-detected     |
-| Registration rate limiting | Global + per-email fixed-window buckets                                                      | `tests/integration/rate-limit.test.ts`                                 | PASS                              | Global bucket, not per-IP (§6)                                     |
-| Login rate limiting        | Global fixed-window bucket, atop existing per-account lockout                                | `tests/integration/rate-limit.test.ts`                                 | PASS                              | Global bucket, not per-IP (§6)                                     |
-| Authorization freshness    | Every request re-joins the live role from the database                                       | `tests/e2e/admin-and-covers.spec.ts` (stale-session case)              | PASS                              | None known                                                         |
-| XSS protection             | React escaping, no `dangerouslySetInnerHTML`, restricted video-URL rendering, CSP            | Code inspection (zero matches); `tests/e2e/security-hardening.spec.ts` | PASS                              | CSP still allows `'unsafe-inline'` (§19)                           |
-| SQL injection              | Parameterised Prisma queries throughout; one raw-SQL migration takes no runtime input        | Code inspection                                                        | PASS                              | None known                                                         |
-| CORS / CSRF origin check   | Exact serialized-origin match; rejects userinfo/path-bearing Origins                         | `tests/unit/mutation-request.test.ts`                                  | PASS                              | None known                                                         |
-| Request body size limits   | Streamed, hard-ceiling read; `Content-Length` is fast-path only                              | `tests/unit/mutation-request.test.ts`; `tests/e2e/course-api.spec.ts`  | PASS                              | None known                                                         |
-| Image upload validation    | Signature + bounded decode + re-encode; re-audited, unchanged                                | `tests/integration/image-processing.test.ts`                           | PASS                              | Orphan files not auto-swept                                        |
-| Safe error logging         | Narrow projection + correlation id, never the raw error object                               | `tests/unit/handle-route.test.ts`                                      | PASS                              | None known                                                         |
-| Frontend error handling    | No swallowed redirects, no password re-population, 401 redirect on direct-`fetch` components | Manual code audit (§15) + manual browser verification                  | PASS                              | One accepted edge case (§15)                                       |
-| Global error boundaries    | 4-level boundary hierarchy, correct layout-mount scoping                                     | Manual Playwright verification, fault-injection removed after          | NOT AUTOMATED (manually verified) | No automated regression test, by design (§16)                      |
-| Branded 404                | Root `not-found.tsx`, course-specific one unaffected                                         | `tests/e2e/security-hardening.spec.ts`                                 | PASS                              | None known                                                         |
-| Security headers           | X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy, no X-Powered-By   | `tests/e2e/security-hardening.spec.ts`                                 | PASS                              | No HSTS (plain-HTTP deployment, §18)                               |
-| Content-Security-Policy    | Restrictive directive set, enforced (not Report-Only)                                        | `tests/e2e/security-hardening.spec.ts` + manual multi-journey check    | PASS                              | `'unsafe-inline'` script/style (§19)                               |
-| Git-history secrets        | Gitleaks v8.30.1, full history, redacted                                                     | Two real scans (baseline + final), zero findings both times            | PASS                              | None known                                                         |
-| Submission audit           | Forbidden-file + secret-pattern scan of packaged ZIP                                         | `scripts/audit-submission.mjs` output (docs/QA_REPORT.md)              | PASS                              | None known                                                         |
-| Dependency audit           | Fixed the one fixable advisory; documented the one pre-existing unreachable chain            | `npm audit` output (docs/QA_REPORT.md)                                 | PASS                              | Prisma-CLI devDependency advisory remains (unreachable at runtime) |
-| CI action versions         | Verified-real `@v7` releases, least-privilege permissions                                    | Live GitHub Actions run (docs/QA_REPORT.md)                            | PASS                              | None known                                                         |
+| Security control           | Implementation                                                                                                                                                                                                 | Verification evidence                                                                                                                                         | Status                            | Remaining limitation                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------ |
+| Test-environment isolation | Dedicated temp DB/uploads/port/secret, fail-closed sentinels                                                                                                                                                   | `tests/e2e/prepare-test-env.ts`; full suite run against it                                                                                                    | PASS                              | None known                                                         |
+| Password hashing           | bcryptjs async, cost 11, per-call salt, 72-byte rejection                                                                                                                                                      | `tests/unit/password.test.ts`                                                                                                                                 | PASS                              | None known                                                         |
+| Session secret validation  | Rejects missing/placeholder/short `AUTH_SECRET`                                                                                                                                                                | `tests/unit/validate-auth-config.test.ts`                                                                                                                     | PASS                              | None known                                                         |
+| Cookie Secure derivation   | `validateAppUrl`, hard-fails prod+non-https+non-loopback                                                                                                                                                       | `tests/unit/validate-auth-config.test.ts`                                                                                                                     | PASS                              | Deployer must still set `APP_URL` correctly; not auto-detected     |
+| Registration rate limiting | Global + per-email fixed-window buckets                                                                                                                                                                        | `tests/integration/rate-limit.test.ts`                                                                                                                        | PASS                              | Global bucket, not per-IP (§6)                                     |
+| Login rate limiting        | Global fixed-window bucket, atop existing per-account lockout                                                                                                                                                  | `tests/integration/rate-limit.test.ts`                                                                                                                        | PASS                              | Global bucket, not per-IP (§6)                                     |
+| Authorization freshness    | Every request re-joins the live role from the database; cross-role denials verified with confirmed-active sessions (student-vs-instructor, instructor-vs-admin, instructor-vs-instructor, admin self-demotion) | `tests/e2e/admin-and-covers.spec.ts` (stale-session case), `tests/e2e/course-management.spec.ts` (page-route 404), `docs/MANUAL_TESTS.md` (cross-role checks) | PASS                              | None known                                                         |
+| XSS protection             | React escaping, no `dangerouslySetInnerHTML`, restricted video-URL rendering, CSP                                                                                                                              | Code inspection (zero matches); `tests/e2e/security-hardening.spec.ts`                                                                                        | PASS                              | CSP still allows `'unsafe-inline'` (§19)                           |
+| SQL injection              | Parameterised Prisma queries throughout; one raw-SQL migration takes no runtime input                                                                                                                          | Code inspection                                                                                                                                               | PASS                              | None known                                                         |
+| CORS / CSRF origin check   | Exact serialized-origin match; rejects userinfo/path-bearing Origins                                                                                                                                           | `tests/unit/mutation-request.test.ts`                                                                                                                         | PASS                              | None known                                                         |
+| Request body size limits   | Streamed, hard-ceiling read; `Content-Length` is fast-path only                                                                                                                                                | `tests/unit/mutation-request.test.ts`; `tests/e2e/course-api.spec.ts`                                                                                         | PASS                              | None known                                                         |
+| Image upload validation    | Signature + bounded decode + re-encode; re-audited, unchanged                                                                                                                                                  | `tests/integration/image-processing.test.ts`                                                                                                                  | PASS                              | Orphan files not auto-swept                                        |
+| Safe error logging         | Pattern-redacted `message`/`stack` text, not just narrow field names; applied server-side (API, cover-storage) and client-side (error boundaries)                                                              | `tests/unit/handle-route.test.ts`, `tests/unit/redact.test.ts`, `tests/integration/cover-storage.test.ts`                                                     | PASS                              | None known                                                         |
+| Frontend error handling    | No swallowed redirects, no password re-population, 401 redirect on direct-`fetch` components                                                                                                                   | Manual code audit (§15) + manual browser verification                                                                                                         | PASS                              | One accepted edge case (§15)                                       |
+| Global error boundaries    | 4-level boundary hierarchy, correct layout-mount scoping                                                                                                                                                       | Manual Playwright verification, fault-injection removed after                                                                                                 | NOT AUTOMATED (manually verified) | No automated regression test, by design (§16)                      |
+| Branded 404                | Root `not-found.tsx`, course-specific one unaffected                                                                                                                                                           | `tests/e2e/security-hardening.spec.ts`                                                                                                                        | PASS                              | None known                                                         |
+| Security headers           | X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy, no X-Powered-By                                                                                                                     | `tests/e2e/security-hardening.spec.ts`                                                                                                                        | PASS                              | No HSTS (plain-HTTP deployment, §18)                               |
+| Content-Security-Policy    | Restrictive directive set, enforced (not Report-Only); dev-only `unsafe-eval` per Next.js's own documented guidance, production unchanged                                                                      | `tests/e2e/security-hardening.spec.ts`, `tests/unit/next-config-csp.test.ts` + manual multi-journey check                                                     | PASS                              | `'unsafe-inline'` script/style (§19)                               |
+| Git-history secrets        | Gitleaks v8.30.1, full history, redacted                                                                                                                                                                       | Two real scans (baseline + final), zero findings both times                                                                                                   | PASS                              | None known                                                         |
+| Submission audit           | Forbidden-file + secret-pattern scan of packaged ZIP                                                                                                                                                           | `scripts/audit-submission.mjs` output (docs/QA_REPORT.md)                                                                                                     | PASS                              | None known                                                         |
+| Dependency audit           | Fixed the one fixable advisory; documented the one pre-existing unreachable chain                                                                                                                              | `npm audit` output (docs/QA_REPORT.md)                                                                                                                        | PASS                              | Prisma-CLI devDependency advisory remains (unreachable at runtime) |
+| CI action versions         | Verified-real `@v7` releases, least-privilege permissions                                                                                                                                                      | Live GitHub Actions run (docs/QA_REPORT.md)                                                                                                                   | PASS                              | None known                                                         |

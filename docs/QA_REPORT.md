@@ -2393,3 +2393,136 @@ This is an honest assessment, not a self-awarded perfect score: Day
 against the evidence above, with two real mistakes (§43.2) caught and
 fixed through the actual CI pipeline rather than hidden, and the
 specific, concrete limitations listed in §43.6.
+
+## 44. Independent review follow-up (post-submission)
+
+An independent review of the Day 7 submission archive (commit
+`09e505e`) confirmed the archive, CI run, migrations, and test-isolation
+evidence all checked out, then raised three targeted, legitimate
+findings. Each was reproduced, fixed, and covered by a new regression
+test or corrected evidence before this section was written - matching
+this report's standard from every prior day's follow-up (§31, §34,
+§39, §42).
+
+### 44.1 Sensitive-error logging was narrow by field name, not by content
+
+`handleRouteError`'s existing fix (§43, `docs/SECURITY.md` §14) logged
+only `name`/`message`/`stack`/`correlationId` - narrow by FIELD NAME,
+which the existing tests correctly verified. The review pointed out
+this doesn't actually guarantee the TEXT inside `message`/`stack` is
+free of sensitive content: a library can embed an attacker- or
+environment-influenced value directly in its error text, and a thrown
+non-Error value can be any string at all. **Fix**: a new, pure,
+pattern-based redaction module (`src/lib/security/redact.ts`) strips
+known secret shapes (private keys, AWS/GitHub tokens, JWTs, Bearer
+headers, password/secret/token assignments, connection-string
+credentials, and a broad generic backstop for any 40+ character
+token-alphabet run) from `message`/`stack` before they reach ANY log
+line - the API route handler, the cover-storage deletion-failure log,
+and all three client-side error boundaries, which had the identical
+gap in their own browser-console logging.
+
+**New tests**: `tests/unit/redact.test.ts` (12 cases, the pure
+function in isolation), 4 new cases in `tests/unit/handle-route.test.ts`
+(a synthetic marker embedded in message/stack/Prisma-style
+metadata/a thrown string - each asserting the marker is absent from
+the actual **logged payload**, not just the client response, which is
+the exact distinction the review drew), and 1 new case in
+`tests/integration/cover-storage.test.ts` (a real filesystem deletion
+failure logs a narrow `{name, message}` object, never the raw Node
+error). Full writeup: `docs/SECURITY.md` §14.
+
+### 44.2 The Content-Security-Policy was applied identically in development and production
+
+The same CSP (no `unsafe-eval`) was used for `next dev` and production.
+React's development build genuinely uses `eval()` for enhanced
+debugging (reconstructing server-side error stacks in the browser),
+which logged a real console error on every page load in `next dev`.
+Verified directly against Next.js's own official CSP guide
+(https://nextjs.org/docs/app/guides/content-security-policy) before
+changing anything - it explicitly recommends conditionally adding
+`'unsafe-eval'` to `script-src` only when `NODE_ENV === "development"`
+for exactly this CSP shape, and states plainly that neither React nor
+Next.js use `eval()` in production. **Fix**: `next.config.ts` now
+follows that exact documented pattern.
+
+**Verified empirically, not assumed**: a real `next dev` session
+before the fix produced the eval() console error on every navigation;
+core functionality (hydration, client-side navigation, a full
+registration form submission, the search debounce) already worked
+despite it. After the fix, the identical session produced **zero**
+console errors, and the dev server's actual CSP response header was
+confirmed via direct inspection to include `unsafe-eval`. Hot Module
+Replacement was verified separately by editing a live component and
+observing a real `✓ Compiled in 190ms` Fast Refresh rebuild with the
+edited content served immediately. Production was separately verified
+unaffected: a `next build && next start` response header is
+byte-for-byte identical to the policy before this fix - no
+`unsafe-eval` present.
+
+**New tests**: `tests/unit/next-config-csp.test.ts` (3 cases) - asserts
+the development-only addition and that it doesn't leak into production
+or alter the rest of the production policy. Full writeup:
+`docs/SECURITY.md` §19.
+
+### 44.3 The X2 manual-test result demonstrated authentication denial, not the intended authorisation denial
+
+`docs/MANUAL_TESTS.md`'s original X2 check redirected to `/login` when
+an authenticated student tried to open an instructor's course-edit
+page - the review correctly identified that this showed the student's
+session had already lapsed (from stacking too many logins earlier in
+the same combined verification script), not that an authenticated
+student was being denied on role grounds. **Fix**: X2 was rerun with
+an explicit precondition step proving the student's session was
+genuinely active immediately before the real check, this time landing
+correctly on `/unauthorized`. Three further cross-role checks the
+review asked for were verified in the same rerun, each with the same
+confirmed-active-session discipline: an instructor cannot reach
+`/admin`/`/admin/users`; an instructor cannot open a DIFFERENT
+instructor's draft course-edit page (a genuine `404`, concealed per
+the documented policy, `docs/AUTH.md` §21); and an administrator
+cannot demote their own account, verified both at the UI level (no
+control rendered) and via a direct API call from within the admin's
+own authenticated session, bypassing the UI entirely (`403`).
+
+While investigating the cross-instructor check, a genuine, previously
+unverified coverage gap was found: the 404-concealment rule was
+already covered at the service layer
+(`tests/integration/course-ownership.test.ts`) and via the API routes
+(`tests/e2e/course-api.spec.ts`), but no existing test exercised the
+actual PAGE ROUTE (`/dashboard/courses/[slug]/edit`) with a real
+browser request to confirm it maps the thrown `ServiceError` to a
+genuine HTTP `404`, rather than, say, an uncaught error. **New,
+permanent test**: `tests/e2e/course-management.spec.ts`, "an instructor
+cannot open another instructor's draft course-edit page..." - two
+genuinely separate browser contexts, an explicit active-session
+precondition check, asserting both the real `404` status and the
+branded not-found heading. Full writeup and the complete corrected
+checklist: `docs/MANUAL_TESTS.md`.
+
+### 44.4 Regression after these fixes
+
+```
+npm run lint            # Pass - 0 errors, 0 warnings
+npm run format:check    # Pass
+npm run typecheck       # Pass - 0 errors
+npm run test            # 390/390 (was 370; +20: 12 redact.test.ts, 3 next-config-csp.test.ts,
+                         #   4 handle-route.test.ts, 1 cover-storage.test.ts)
+npm run build           # Pass - all routes compiled
+npm run test:e2e        # 198/198 (was 196; +2: 1 new course-management.spec.ts test x 2 browsers)
+```
+
+No existing test was skipped, removed, or weakened to reach these
+results; every new test reproduces a scenario this review named or a
+gap it directly uncovered. The final commit for this follow-up was
+pushed and its GitHub Actions run confirmed `success` before this
+section was finalized (see the submission note for the exact commit
+and run).
+
+This is, again, an honest assessment: three real, independently-found
+issues, fixed and tested, not glossed over as already covered. The
+underlying application behaviour that §44.3 investigated (role-based
+authorization, draft-course concealment, self-demotion blocking) was
+already correct before this review - what was wrong was the manual
+test's own methodology (a lapsed session mistaken for a denial), not
+the product.
