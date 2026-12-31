@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { validateAppUrl } from "./validate-auth-config";
 
 export const SESSION_COOKIE_NAME = "studynest_session";
 export const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -23,14 +24,18 @@ export const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 let warnedAboutInsecureProductionCookies = false;
 
 function cookiesShouldBeSecure(): boolean {
-  const secure = (process.env.APP_URL ?? "").startsWith("https://");
+  // Throws for the genuinely dangerous case - NODE_ENV=production with a
+  // non-https:// APP_URL that isn't an explicit loopback host (see
+  // validate-auth-config.ts). A loopback host reaches this line fine;
+  // everything below is unchanged for that already-supported case.
+  const parsed = validateAppUrl(process.env.APP_URL);
+  const secure = parsed.protocol === "https:";
 
   // Local HTTP evaluation is explicitly supported and intentionally
   // insecure-cookie (see the module comment). A NODE_ENV=production
-  // process whose APP_URL is still plain http:// is a different
-  // situation worth surfacing - most likely a deployment that forgot
-  // to update APP_URL to its real https:// address - so warn once
-  // rather than silently shipping session cookies without Secure.
+  // process whose APP_URL is still plain http:// on a loopback host is
+  // the documented local `npm run start` evaluation case - not an error,
+  // but still worth a one-time log so it's never silently mysterious.
   if (
     !secure &&
     process.env.NODE_ENV === "production" &&

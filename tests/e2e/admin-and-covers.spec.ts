@@ -361,6 +361,51 @@ test.describe("Administrator overview, users, and courses", () => {
     await expect(ownRow.getByText(/cannot change your own role/)).toBeVisible();
   });
 
+  test("a genuine role change revokes the target's own still-open session - they must re-authenticate, and then see their new role's permissions", async ({
+    page,
+    browser,
+  }) => {
+    // Day 7: closes a real gap in the pre-existing promotion test above,
+    // which registered its disposable student and immediately closed
+    // that context - it never actually checked what happens to the
+    // STUDENT's own already-open session once an admin changes their
+    // role. This test keeps that session open throughout.
+    const targetContext = await browser.newContext();
+    const targetPage = await targetContext.newPage();
+    const targetEmail = await registerStudent(targetPage, "role-revoke-target");
+
+    // Confirmed working as a student before any role change.
+    await targetPage.goto("/dashboard/learning");
+    await expect(targetPage.getByRole("heading", { name: "My Learning" })).toBeVisible();
+
+    await page.goto("/admin/users");
+    const row = page.locator("tr", { has: page.getByText(targetEmail) });
+    await row.getByRole("combobox").selectOption("INSTRUCTOR");
+    await expect(row.getByText(/Role updated to Instructor/)).toBeVisible();
+
+    // The SAME browser context, SAME cookie, used again - the server
+    // must reject it rather than silently continuing to honour the role
+    // it had when the session was created. A real role change revokes
+    // every existing session for the target (docs/ADMIN.md "Session
+    // handling after role changes"), so this now redirects to /login
+    // instead of rendering the student dashboard with a stale cookie.
+    await targetPage.goto("/dashboard/learning");
+    await targetPage.waitForURL("**/login");
+
+    // Logging back in picks up the NEW role and its real permissions -
+    // not a cached snapshot from before the change.
+    await targetPage.getByLabel("Email address").fill(targetEmail);
+    await targetPage.getByLabel("Password", { exact: true }).fill("SecurePass123!");
+    await targetPage.getByRole("button", { name: "Sign in" }).click();
+    await targetPage.waitForURL("**/dashboard/courses");
+    await expect(targetPage.getByRole("link", { name: "Create course" })).toBeVisible();
+    // The old role's dashboard is no longer reachable by direct URL either.
+    await targetPage.goto("/dashboard/learning");
+    await targetPage.waitForURL("**/unauthorized");
+
+    await targetContext.close();
+  });
+
   test("can publish/unpublish and delete a disposable course, with documented confirmation", async ({
     page,
     browser,

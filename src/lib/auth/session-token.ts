@@ -1,4 +1,5 @@
 import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
+import { validateAuthSecret } from "./validate-auth-config";
 
 /**
  * Session tokens are 256 bits of CSPRNG output — far beyond any
@@ -11,11 +12,7 @@ import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
  * doesn't need. See docs/AUTH.md.
  */
 function getAuthSecret(): string {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) {
-    throw new Error("AUTH_SECRET is not set. Copy .env.example to .env first.");
-  }
-  return secret;
+  return validateAuthSecret(process.env.AUTH_SECRET);
 }
 
 /** Generates a new opaque session token. Only ever sent to the client via an HttpOnly cookie — never stored server-side in raw form. */
