@@ -36,6 +36,19 @@ checklist was finalized — recorded here because it is itself a direct,
 real product of doing a genuine verification pass rather than
 rubber-stamping the plan.
 
+**A correction made after an independent review of this document**:
+the original X2 check below redirected to `/login`, not `/unauthorized`
+— the review correctly identified that this demonstrated
+_authentication_ denial (the student's session had lapsed from stacking
+too many logins earlier in the same combined script), not the intended
+_authorisation_ denial (an authenticated student with a genuinely
+active session being denied on role grounds). X2 was rerun with an
+explicit precondition check proving the student's session was active
+immediately before the real check, and three further cross-role checks
+the review asked for were added alongside it — see "Cross-role
+authorization checks" below. The original, flawed X2 evidence is not
+reproduced here; it was wrong, not merely incomplete.
+
 **A second wrinkle, also worth recording rather than hiding**: the
 combined, single-script run below intermittently reported the
 administrator role-change check (A4) as unobserved, not because the
@@ -98,20 +111,88 @@ reported as a clean, friction-free run.
 
 ## Cross-cutting checks
 
-| Test ID | Role                   | Preconditions                                   | Steps                                                                                                      | Expected                                                                                                                                                                                                                                 | Actual                                                                         | Result | Verification method | Evidence                                                                                 |
-| ------- | ---------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------ | ------------------- | ---------------------------------------------------------------------------------------- |
-| X1      | Unauthenticated        | None                                            | Submit the login form repeatedly with random nonexistent emails and a wrong password                       | After a bounded number of attempts, the login form shows "Too many attempts. Please try again in N minute(s)." instead of continuing to process each attempt                                                                             | Blocked at attempt 39 with "Too many attempts. Please try again in 4 minutes." | PASS   | Browser automation  | Final run console output; also `tests/integration/rate-limit.test.ts` (11 passing cases) |
-| X2      | Student vs. Instructor | A course created by the instructor above exists | Log in as the unrelated student above, navigate directly to that course's `/dashboard/courses/<slug>/edit` | Redirected away (to `/login` in this run, since the student session had since been superseded by a later login in the same script; `/unauthorized` for a still-current student session, per `docs/AUTH.md` §11's role-permission matrix) | Redirected to `/login`                                                         | PASS   | Browser automation  | Final run console output                                                                 |
+| Test ID | Role            | Preconditions | Steps                                                                                | Expected                                                                                                                                                     | Actual                                                                         | Result | Verification method | Evidence                                                                             |
+| ------- | --------------- | ------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ------ | ------------------- | ------------------------------------------------------------------------------------ |
+| X1      | Unauthenticated | None          | Submit the login form repeatedly with random nonexistent emails and a wrong password | After a bounded number of attempts, the login form shows "Too many attempts. Please try again in N minute(s)." instead of continuing to process each attempt | Blocked at attempt 39 with "Too many attempts. Please try again in 4 minutes." | PASS   | Browser automation  | Rerun console output; also `tests/integration/rate-limit.test.ts` (11 passing cases) |
+
+## Cross-role authorization checks (corrected X2, plus three checks an independent review requested)
+
+All four checks below were run together in one script, against a fresh
+isolated environment, with an explicit precondition step proving each
+session used for a denial check was genuinely active (not lapsed)
+immediately before the real assertion — directly addressing the
+review's concern that a redirect to `/login` can look superficially
+like a denial while actually just being an expired session.
+
+| Test ID        | Role(s)                   | Preconditions                                                                                        | Steps                                                                                                                                                                                                          | Expected                                                                                                                                                                                       | Actual                                                                                                           | Result | Verification method | Evidence                                                                                                                                                                                                                     |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PRECHECK       | Student                   | A freshly registered, logged-in student                                                              | Load `/dashboard/learning`                                                                                                                                                                                     | The page loads successfully (session genuinely active)                                                                                                                                         | Landed on `/dashboard/learning`                                                                                  | PASS   | Browser automation  | Rerun console output                                                                                                                                                                                                         |
+| X2 (corrected) | Student vs. Instructor    | The student's session confirmed active by PRECHECK; a separate instructor has created a draft course | In the SAME still-open student browser context, navigate directly to that instructor's `/dashboard/courses/<slug>/edit`                                                                                        | Redirected to `/unauthorized` (role-based authorisation denial — a STUDENT is rejected before any course lookup even happens, `src/server/auth/course-authorization.ts`'s `requireWriteActor`) | Redirected to `/unauthorized`                                                                                    | PASS   | Browser automation  | Rerun console output                                                                                                                                                                                                         |
+| NEW-1          | Instructor                | A logged-in instructor with an active session                                                        | Navigate directly to `/admin` and `/admin/users`                                                                                                                                                               | Both redirect to `/unauthorized`                                                                                                                                                               | Both redirected to `/unauthorized`                                                                               | PASS   | Browser automation  | Rerun console output; also `tests/e2e/auth.spec.ts`, "an instructor cannot reach /dashboard/learning or /admin by direct URL"                                                                                                |
+| NEW-2          | Instructor vs. Instructor | Instructor A has created a draft course; Instructor B is a separate, unrelated, logged-in instructor | Instructor B navigates directly to Instructor A's `/dashboard/courses/<slug>/edit`                                                                                                                             | A genuine HTTP `404` with the branded not-found page (concealed, not a `403` — so one instructor can't fingerprint another's draft slugs by status code alone, `docs/AUTH.md` §21)             | `404` response, "Page not found" heading rendered                                                                | PASS   | Browser automation  | Rerun console output; service-level equivalent already covered by `tests/integration/course-ownership.test.ts`; the page-ROUTE-level 404 is now also covered by a new permanent test, `tests/e2e/course-management.spec.ts`  |
+| NEW-3          | Administrator             | Logged in as the seeded administrator                                                                | (a) Open `/admin/users` and inspect the administrator's own row; (b) from within that same authenticated page, issue a direct `fetch()` `PATCH /api/admin/users/<own-id>/role` call, bypassing the UI entirely | (a) No role-change control is rendered for the admin's own row, with explanatory text instead; (b) the direct API call is still rejected with `403`                                            | (a) confirmed — no `<select>` present, "(cannot change your own role)" text visible; (b) `403`, `success: false` | PASS   | Browser automation  | Rerun console output; (a) also covered by `tests/e2e/admin-and-covers.spec.ts`; (b) is the same code path already covered by `tests/integration/admin-role-service.test.ts`, "an administrator cannot change their own role" |
 
 ## Result summary
 
-13 of 14 checks observed a direct PASS within a single combined
-script run; the 14th (A4) is reported PASS on the strength of an
-independent, isolated reproduction plus the project's own passing
-automated regression test, with the reason for the combined run's
-inconclusive result explained above rather than omitted. No check
-produced an unexpected failure, a raw error, or a security-relevant
-false positive.
+18 checks total (14 from the original three-role walkthrough plus the
+PRECHECK and three new cross-role checks this review requested). All
+18 observed a direct, genuine PASS this run — including the corrected
+X2, which now reflects an actual authorisation denial rather than a
+lapsed session. No check produced an unexpected failure, a raw error,
+or a security-relevant false positive.
+
+## Personal acceptance checklist (for a human reviewer to execute)
+
+Everything above was verified by browser automation, not a person
+clicking through the app — stated honestly, not as a substitute for
+genuine human acceptance testing. The steps below are a short,
+reproducible checklist a human reviewer can run directly in a real
+browser against `npm run dev` or `npm run build && npm run start`, in
+under 10 minutes, covering the same ground this document's automated
+runs covered. Use disposable, fictional accounts only (the patterns in
+"Test accounts used" above) — never a real email or password.
+
+1. **Register a student** (`/register`, role Student) in one browser
+   tab. Confirm you land on "My Learning." Try navigating directly to
+   `/dashboard/courses` and `/admin` — both should bounce you to an
+   "Unauthorized" page, not let you in or silently do nothing.
+2. **In a second, separate browser tab or window** (so it's a genuinely
+   different session, not the same login), register an instructor
+   (role Instructor). Create a course via "Create course" — leave the
+   price at $0 so you don't need to think about pricing. You should
+   land on that course's edit page.
+3. **Back in the student tab**, confirm you're still logged in (reload
+   `/dashboard/learning` — it should still work, not kick you to
+   `/login`). Now paste the instructor's course-edit URL directly into
+   the student tab's address bar (copy it from step 2's tab). You
+   should land on "Unauthorized" — if you land on a login page instead,
+   your student session had already expired; log back in as the same
+   student and retry this one step.
+4. **In the instructor tab**, try navigating directly to `/admin` and
+   `/admin/users`. Both should bounce you to "Unauthorized."
+5. **Open a third browser tab**, register a SECOND, different
+   instructor. Paste the FIRST instructor's course-edit URL (from step 2) into this third tab. You should land on a genuine 404 "Page not
+   found" — not an "Unauthorized" page, and not the course content
+   itself.
+6. **Open a fourth tab**, log in as the seeded administrator
+   (`admin@studynest.example` / `StudyNestAdmin123!` — see "Test
+   accounts used" above). Go to `/admin/users` and find your own row.
+   Confirm there is no dropdown/role-selector for your own account —
+   just plain text saying you can't change your own role.
+7. **Still in the admin tab**, try the login-rate-limit check: log out,
+   then go to `/login` and submit the form repeatedly with a wrong
+   password (any email). Somewhere around 40-60 attempts, you should
+   see "Too many attempts. Please try again in N minutes" instead of
+   the form continuing to process every click.
+8. **Finally**, navigate to any nonsense URL, e.g.
+   `/this-is-not-a-real-page`. You should see a branded "Page not
+   found" screen with working "Browse courses"/"Go home" buttons and
+   the normal site header — never a blank page or a framework error
+   screen.
+
+If every step above matches its described outcome, this checklist is
+satisfied. Any mismatch is worth reporting directly against the
+specific step number.
 
 ## What this checklist does not claim
 
