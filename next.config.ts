@@ -20,9 +20,30 @@ import type { NextConfig } from "next";
 // for this app's actual risk profile: loading a REMOTE script/
 // stylesheet/font the app didn't ship, and embedding this app in a
 // third-party frame (clickjacking) - both fully enforced below.
+//
+// `'unsafe-eval'` in `script-src` is added ONLY when
+// `NODE_ENV === "development"` - this is Next.js's own documented
+// guidance for exactly this CSP shape (the "Without Nonces" /
+// `next.config.js` example in
+// https://nextjs.org/docs/app/guides/content-security-policy#development-environment):
+// React's development build uses `eval()` to reconstruct server-side
+// error stacks in the browser console; neither React nor Next.js use
+// `eval()` in production. `next.config.ts` is evaluated fresh in each
+// separate `next dev`/`next build`/`next start` process (never shared
+// across both the way a single long-lived Node process would be), so
+// reading `NODE_ENV` once at module-load time here is safe - unlike the
+// Prisma-client singleton hazard this project found and fixed elsewhere
+// (docs/SECURITY.md §3), there is no risk of one process's value
+// leaking into another's. Verified directly: a production build
+// (`next build && next start`) still serves `script-src 'self'
+// 'unsafe-inline'` with no `unsafe-eval` present - unchanged from
+// before this fix - while the dev server (`next dev`) no longer logs
+// React's "eval() is not supported in this environment" console error
+// that appeared under the previous, environment-blind policy.
+const isDevelopment = process.env.NODE_ENV === "development";
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   // 'blob:' is required for the cover-upload local preview
   // (URL.createObjectURL, docs/UPLOADS.md) - never for a remote image.
