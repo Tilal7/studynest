@@ -2618,9 +2618,19 @@ corrected checklist: `docs/MANUAL_TESTS.md`.
 This review asked for the git-history secrets scan scope and the
 reported test counts to be reconciled with the TRUE final state after
 the fixes above, not left referencing an earlier round's numbers. The
-regression results and final scan below are that reconciliation -
-run after every code/test/doc change in this section, against the
-actual final commit, not an intermediate one.
+regression results below are that reconciliation - run after every
+code/test/doc change in this section, against the actual final commit,
+not an intermediate one.
+
+The git-history secrets scan was itself rerun one more time, with
+`--config .gitleaks.toml` (§44.4), against the actual final commit of
+this round: **91 commits scanned, zero leaks, report body `[]`** -
+the complete six-run history across this entire day's work (67 -> 77
+-> 81 -> 86 [one finding, resolved] -> 88 -> 91, every run zero leaks
+except the one documented, resolved finding) is now recorded as a
+single table in `docs/SECURITY.md` §21, rather than left as separate
+prose fragments written at different points in time that could drift
+out of sync with each other.
 
 ### 45.4 Regression after these fixes
 

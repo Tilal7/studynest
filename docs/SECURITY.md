@@ -826,12 +826,19 @@ gitleaks git --log-opts="--all" --redact --config .gitleaks.toml \
   --report-format json --report-path <report>.json --exit-code 0 .
 ```
 
-Run four times across this day's work: a baseline before any Day 7
-code changes (67 commits, zero leaks), one after the security-hardening
-work and the CI-failure fixes (77 commits, zero leaks), one immediately
-before the first packaging pass (81 commits, zero leaks), and one more
-after the independent-review fixes in §24's table above (86 commits).
-That last run surfaced one real finding, not a leak: Gitleaks' own
+Run across this day's work, each time against the real commit count at
+that point, never a stale or assumed number:
+
+| When                                                                              | Commits scanned | Result                      |
+| --------------------------------------------------------------------------------- | --------------- | --------------------------- |
+| Baseline, before any Day 7 code changes                                           | 67              | Zero leaks                  |
+| After the security-hardening work and the CI-failure fixes                        | 77              | Zero leaks                  |
+| Immediately before the first packaging pass                                       | 81              | Zero leaks                  |
+| After the first independent review's code fixes (before adding `.gitleaks.toml`)  | 86              | **One finding** — see below |
+| The first independent review's truly final scan, WITH `.gitleaks.toml` in place   | 88              | Zero leaks                  |
+| The second independent review's truly final scan, against the actual final commit | 91              | Zero leaks                  |
+
+The 86-commit run surfaced one real finding, not a leak: Gitleaks' own
 built-in `jwt` rule flagged the synthetic test fixture in
 `tests/unit/redact.test.ts`'s "redacts a JWT-shaped token" case. This
 is not a real credential — it is a fixture written directly in that
@@ -849,14 +856,14 @@ extends Gitleaks' default rule set unchanged and adds exactly one
 allowlist regex matching that one literal fixture string — not the
 whole file, not the `jwt` rule generally, not a path-wide exclusion.
 Re-running the exact scan command above with `--config .gitleaks.toml`
-against the same 86-commit history now correctly reports zero leaks
-(`[]`), while still fully scanning every other line of every other
-file, including every other place in this project's own `redact.ts`
-and its tests. `--redact` ensures no matched secret value — had one
-been found — would ever be printed to the console or written into the
-report; only the `--exit-code 0` policy lets the scan complete and
-report findings without treating a hit as a hard CI failure
-sight-unseen.
+in place correctly reports zero leaks from that point on (88 commits,
+then again at the actual final 91-commit state), while still fully
+scanning every other line of every other file, including every other
+place in this project's own `redact.ts` and its tests. `--redact`
+ensures no matched secret value — had one been found — would ever be
+printed to the console or written into the report; only the
+`--exit-code 0` policy lets the scan complete and report findings
+without treating a hit as a hard CI failure sight-unseen.
 
 **If a genuine credential had been found**: the documented response
 would be — rotate the real credential immediately at its source (not
