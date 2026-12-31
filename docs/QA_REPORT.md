@@ -2344,12 +2344,13 @@ read in §11 were both found this way, not assumed safe in advance).
 
 ### 43.4 Git-history secrets audit
 
-Run twice with Gitleaks v8.30.1 (`gitleaks git --log-opts="--all"
+Run three times with Gitleaks v8.30.1 (`gitleaks git --log-opts="--all"
 --redact --report-format json --report-path <report>.json
---exit-code 0 .`): once as a baseline before this day's changes (67
-commits, zero leaks) and once as the final, authoritative scan against
-this day's actual final commit (77 commits, zero leaks, report body
-`[]`). No allowlist entries were needed. Full reasoning and the
+--exit-code 0 .`): a baseline before this day's changes (67 commits),
+one after the security-hardening and CI-fix work (77 commits), and the
+final, authoritative scan immediately before packaging, against the
+actual final commit (81 commits) - zero leaks, report body `[]` every
+time. No allowlist entries were needed. Full reasoning and the
 documented incident-response plan if a real credential were ever
 found: `docs/SECURITY.md` §21.
 

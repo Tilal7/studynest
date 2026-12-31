@@ -668,10 +668,12 @@ gitleaks git --log-opts="--all" --redact --report-format json \
   --report-path <report>.json --exit-code 0 .
 ```
 
-Run twice: once as a baseline before this day's code changes (67
-commits scanned, zero leaks), and once more as the final, authoritative
-scan against the actual commit this day's work produced (77 commits
-scanned, zero leaks, report body `[]`). `--redact` ensures no matched
+Run three times: once as a baseline before this day's code changes (67
+commits scanned, zero leaks), once after the security-hardening work
+and the CI-failure fixes (77 commits, zero leaks), and once more as the
+final, authoritative scan immediately before packaging this
+submission, against the actual final commit (81 commits scanned, zero
+leaks, report body `[]` every time). `--redact` ensures no matched
 secret value — had one been found — would ever be printed to the
 console or written into the report; only the `--exit-code 0` policy
 lets the scan complete and report findings without treating a hit as a
