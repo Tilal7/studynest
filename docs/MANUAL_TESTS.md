@@ -152,39 +152,68 @@ under 10 minutes, covering the same ground this document's automated
 runs covered. Use disposable, fictional accounts only (the patterns in
 "Test accounts used" above) — never a real email or password.
 
-1. **Register a student** (`/register`, role Student) in one browser
-   tab. Confirm you land on "My Learning." Try navigating directly to
-   `/dashboard/courses` and `/admin` — both should bounce you to an
-   "Unauthorized" page, not let you in or silently do nothing.
-2. **In a second, separate browser tab or window** (so it's a genuinely
-   different session, not the same login), register an instructor
-   (role Instructor). Create a course via "Create course" — leave the
-   price at $0 so you don't need to think about pricing. You should
-   land on that course's edit page.
-3. **Back in the student tab**, confirm you're still logged in (reload
-   `/dashboard/learning` — it should still work, not kick you to
-   `/login`). Now paste the instructor's course-edit URL directly into
-   the student tab's address bar (copy it from step 2's tab). You
-   should land on "Unauthorized" — if you land on a login page instead,
-   your student session had already expired; log back in as the same
-   student and retry this one step.
-4. **In the instructor tab**, try navigating directly to `/admin` and
-   `/admin/users`. Both should bounce you to "Unauthorized."
-5. **Open a third browser tab**, register a SECOND, different
-   instructor. Paste the FIRST instructor's course-edit URL (from step 2) into this third tab. You should land on a genuine 404 "Page not
-   found" — not an "Unauthorized" page, and not the course content
-   itself.
-6. **Open a fourth tab**, log in as the seeded administrator
+**Before you start — a real browser detail that matters here:**
+ordinary tabs (even in separate windows) within the same browser
+**profile share one cookie jar**. Logging into a second account in
+another tab does not create a second session alongside the first — it
+**replaces** the first account's session cookie, silently signing that
+tab (and every other tab sharing the same profile) out of the first
+account. An earlier draft of this checklist got this wrong by telling
+you to use plain tabs for every account; a few steps below genuinely
+need two accounts signed in **at the same time**, which plain tabs
+cannot do. Use one of:
+
+- A normal window for one account and a **Private/Incognito window**
+  for another (most browsers keep Private Browsing's cookies separate
+  from your normal window) — the simplest option for most people, and
+  what the steps below assume; or
+- Two **different browsers** entirely (e.g. Chrome for one account,
+  Firefox for another); or
+- Two separate **browser profiles**, if your browser supports them.
+
+Only one extra isolated session is actually needed at once — the steps
+below reuse that same second window **sequentially** (log out, log
+back in as the next account) rather than asking you to juggle four
+simultaneous logins.
+
+1. **Window A (your normal browser window): register a student**
+   (`/register`, role Student). Confirm you land on "My Learning." Try
+   navigating directly to `/dashboard/courses` and `/admin` — both
+   should bounce you to an "Unauthorized" page, not let you in or
+   silently do nothing. **Stay signed in here for the rest of this
+   checklist — don't log out of Window A until step 8.**
+2. **Window B (a Private/Incognito window, a different browser, or a
+   separate profile): register an instructor** (role Instructor).
+   Create a course via "Create course" — leave the price at $0. You
+   should land on that course's edit page; copy its URL.
+3. **Back in Window A** (the student — this session was never touched
+   by Window B, so it's still signed in): reload `/dashboard/learning`
+   to confirm you're genuinely still logged in, not bounced to
+   `/login`. Now paste the instructor's course-edit URL from step 2
+   into Window A's address bar. You should land on "Unauthorized."
+4. **Still in Window B** (the instructor): try navigating directly to
+   `/admin` and `/admin/users`. Both should bounce you to
+   "Unauthorized."
+5. **In Window B, log out and register a SECOND, different instructor**
+   (reusing the same window is fine here — the first instructor's
+   course already exists in the database and doesn't need that
+   instructor to still be signed in). Paste the FIRST instructor's
+   course-edit URL (from step 2) into Window B. You should land on a
+   genuine 404 "Page not found" — not an "Unauthorized" page, and not
+   the course content itself.
+6. **In Window B, log out and log in as the seeded administrator**
    (`admin@studynest.example` / `StudyNestAdmin123!` — see "Test
    accounts used" above). Go to `/admin/users` and find your own row.
    Confirm there is no dropdown/role-selector for your own account —
    just plain text saying you can't change your own role.
-7. **Still in the admin tab**, try the login-rate-limit check: log out,
-   then go to `/login` and submit the form repeatedly with a wrong
-   password (any email). Somewhere around 40-60 attempts, you should
-   see "Too many attempts. Please try again in N minutes" instead of
-   the form continuing to process every click.
-8. **Finally**, navigate to any nonsense URL, e.g.
+7. **Still in Window B, log out**, then go to `/login` and submit the
+   form repeatedly with a wrong password (any email) — do this near the
+   end, since it deliberately exhausts a rate limit shared across every
+   login attempt and could otherwise interfere with earlier steps if
+   done out of order. Somewhere around 40–60 attempts, you should see
+   "Too many attempts. Please try again in N minutes" instead of the
+   form continuing to process every click.
+8. **In either window**, navigate to any nonsense URL, e.g.
    `/this-is-not-a-real-page`. You should see a branded "Page not
    found" screen with working "Browse courses"/"Go home" buttons and
    the normal site header — never a blank page or a framework error
