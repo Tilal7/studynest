@@ -6,6 +6,11 @@ import { registerUser } from "@/server/services/auth-service";
 import { createSession } from "@/server/services/session-service";
 import { setSessionCookie } from "@/lib/auth/cookies";
 import { dashboardPathForRole } from "@/lib/auth/dashboard-path";
+import {
+  checkRegistrationRateLimit,
+  formatRateLimitMessage,
+  cleanupExpiredRateLimitBuckets,
+} from "@/server/services/rate-limit-service";
 import type { RegisterFormState } from "./form-state";
 
 export async function registerAction(
@@ -40,6 +45,21 @@ export async function registerAction(
     }
     return { status: "error", fieldErrors, values };
   }
+
+  // Rate-limit check runs BEFORE registerUser's bcrypt hash (see
+  // docs/SECURITY.md "Login and registration rate limiting") - an
+  // over-limit request is rejected without ever paying that cost.
+  const rateLimit = await checkRegistrationRateLimit(parsed.data.email);
+  if (!rateLimit.allowed) {
+    return {
+      status: "error",
+      message: formatRateLimitMessage(rateLimit.retryAfterMs),
+      values,
+    };
+  }
+  // Opportunistic, bounded-retention cleanup - a small fixed chance per
+  // registration attempt rather than a scheduled job (docs/SECURITY.md).
+  void cleanupExpiredRateLimitBuckets();
 
   const result = await registerUser(parsed.data);
   if (!result.ok) {

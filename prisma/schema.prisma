@@ -88,6 +88,25 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
+// Day 7: generic fixed-window rate limiting, independent of the
+// account-level `LoginAttempt` lockout above. `scope` names the limiter
+// ("register:global", "register:email", "login:global" - see
+// docs/SECURITY.md "Login and registration rate limiting") and
+// `identifier` is the bucket key within that scope (a normalised email,
+// or a fixed constant for a global bucket). One row per (scope,
+// identifier); `windowStart` resets whenever the configured window has
+// elapsed, the same fixed-window approach `LoginAttempt` already uses.
+model RateLimitBucket {
+  id          String   @id @default(cuid())
+  scope       String
+  identifier  String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@unique([scope, identifier])
+  @@map("rate_limit_buckets")
+}
+
 model Course {
   id          String   @id @default(cuid())
   title       String

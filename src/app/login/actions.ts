@@ -5,6 +5,11 @@ import { loginSchema } from "@/lib/auth/schemas";
 import { authenticateUser } from "@/server/services/auth-service";
 import { setSessionCookie } from "@/lib/auth/cookies";
 import { dashboardPathForRole } from "@/lib/auth/dashboard-path";
+import {
+  checkLoginRateLimit,
+  formatRateLimitMessage,
+  cleanupExpiredRateLimitBuckets,
+} from "@/server/services/rate-limit-service";
 import type { LoginFormState } from "./form-state";
 
 export async function loginAction(
@@ -26,6 +31,20 @@ export async function loginAction(
     }
     return { status: "error", fieldErrors, values };
   }
+
+  // A bounded GLOBAL backstop (docs/SECURITY.md "Login and registration
+  // rate limiting"), separate from and in addition to the existing
+  // per-account LoginAttempt lockout inside authenticateUser - runs
+  // before that call so an over-limit request never reaches bcrypt.
+  const rateLimit = await checkLoginRateLimit();
+  if (!rateLimit.allowed) {
+    return {
+      status: "error",
+      message: formatRateLimitMessage(rateLimit.retryAfterMs),
+      values,
+    };
+  }
+  void cleanupExpiredRateLimitBuckets();
 
   const result = await authenticateUser(parsed.data);
 
