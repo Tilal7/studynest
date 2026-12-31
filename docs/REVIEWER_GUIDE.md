@@ -1,11 +1,39 @@
 # StudyNest reviewer guide
 
 A focused walkthrough for verifying StudyNest - currently through
-**Day 6** (secure course cover images and an admin panel) - without
+**Day 7** (testing, error handling and security hardening) - without
 needing to read the source first. For full technical reference see
 `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH.md`, `docs/UPLOADS.md`,
-`docs/ADMIN.md`, and `docs/ARCHITECTURE.md`. Screenshots referenced
-below live in `docs/screenshots/`.
+`docs/ADMIN.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and
+`docs/MANUAL_TESTS.md`. Screenshots referenced below live in
+`docs/screenshots/`.
+
+## What Day 7 adds
+
+- **A genuinely isolated automated-test environment.** `npm run
+test:e2e` provisions its own temporary database, uploads directory,
+  secret, and port before anything runs - it never touches a
+  developer's real `prisma/dev.db` or `uploads/` directory.
+- **Registration and login rate limiting**, layered on top of the
+  existing per-account lockout - try submitting the login form with a
+  wrong password repeatedly and a friendly "Too many attempts" message
+  appears instead of the form continuing to process every attempt
+  (`docs/screenshots/day7-rate-limit-message.png`).
+- **A branded 404** for any unknown route, not just a bare framework
+  default - try `http://localhost:3000/this-does-not-exist`
+  (`docs/screenshots/day7-404-desktop.png`,
+  `docs/screenshots/day7-404-mobile.png`).
+- **Global error recovery.** If a page ever fails to render, a
+  friendly "Something went wrong" screen with a working "Try again"
+  button appears instead of a blank page or a framework stack trace -
+  verified manually (see `docs/SECURITY.md` §16 for why this one case
+  is not automated).
+- **Security headers and a Content Security Policy** on every
+  response - open any page's DevTools Network panel and inspect the
+  response headers to see them directly.
+- **A full, evidence-based security review** -
+  [`docs/SECURITY.md`](SECURITY.md) - and a reproducible three-role
+  manual test checklist - [`docs/MANUAL_TESTS.md`](MANUAL_TESTS.md).
 
 ## What Day 6 adds
 
