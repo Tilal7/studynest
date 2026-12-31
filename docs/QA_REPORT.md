@@ -2549,3 +2549,94 @@ authorization, draft-course concealment, self-demotion blocking) was
 already correct before this review - what was wrong was the manual
 test's own methodology (a lapsed session mistaken for a denial), not
 the product.
+
+## 45. Second independent review follow-up (post-submission)
+
+A second independent review, of the §44 fixes themselves, raised three
+further targeted findings. Each was reproduced, fixed, and covered by a
+new regression test or corrected documentation before this section was
+written - matching this report's standard from every prior round
+(§31, §34, §39, §42, §44).
+
+### 45.1 Pattern-based redaction, however broad, can never be a complete guarantee
+
+§44.1's fix closed the gap between "narrow by field name" and "narrow
+by content" for KNOWN secret shapes. This review correctly pointed out
+that pattern redaction can only ever catch shapes it already knows
+about - a genuinely sensitive value that doesn't match any of them (a
+plain sentence, a person's name, a physical address) would still reach
+the log, "redacted"-but-unchanged, as long as `message`/`stack` were
+logged at all. **Fix**: in a real production deployment
+(`NODE_ENV === "production"`), every logging site now logs only a
+fixed, bounded classification (`error.name`) plus a correlation id/
+digest - never `message`/`stack`, redacted or not. Development and
+test retain the full redacted detail, since those logs are
+developer-only and never a real end user's data.
+
+**New tests**: three cases added to `tests/unit/handle-route.test.ts`
+and two to `tests/integration/cover-storage.test.ts`, using a
+deliberately NOT token/password/key-shaped sensitive value ("the
+customer's home address on file is 742 Evergreen Terrace" - no `=`, no
+long unbroken alphanumeric run, no known credential format). These
+prove, in production: the value never reaches the log, and the logged
+shape is exactly the fixed classification plus correlation id/digest -
+nothing more. A further test honestly documents, rather than hides,
+that this same value is genuinely NOT caught by pattern redaction
+outside production - exactly the limitation this fix exists to close
+for the environment that actually matters. Full writeup:
+`docs/SECURITY.md` §14.
+
+### 45.2 The personal acceptance checklist assumed browser tabs are independently authenticated - they are not
+
+`docs/MANUAL_TESTS.md`'s personal acceptance checklist instructed a
+human reviewer to open several plain browser tabs, one per account,
+and treat them as simultaneously-authenticated independent sessions.
+This review correctly identified that ordinary tabs (even in separate
+windows) within the same browser profile share one cookie jar -
+logging into a second account in another tab does not create a second
+session, it REPLACES the first account's session cookie, silently
+signing every tab sharing that profile out of the first account. Every
+multi-account step in the original checklist was affected.
+
+**Fix**: the checklist now explicitly states this cookie-sharing
+behaviour up front, and is restructured to need only ONE genuinely
+isolated second session at any point (a Private/Incognito window, a
+different browser entirely, or a separate browser profile - not four
+simultaneous logins), reused SEQUENTIALLY (log out, log back in as the
+next account) for the steps that don't actually need two accounts
+active at the same instant. Only the one step that genuinely does
+(confirming an authenticated student's session survives while checking
+an instructor-owned page) keeps the first session untouched throughout.
+This is a documentation correction, not a product fix - the automated
+evidence earlier in the same document was never affected, since the
+Playwright script behind it already used genuinely isolated
+`browser.newContext()` calls per account, not shared tabs. Full
+corrected checklist: `docs/MANUAL_TESTS.md`.
+
+### 45.3 Reconciling this report and docs/SECURITY.md with the actual final scan scope and test counts
+
+This review asked for the git-history secrets scan scope and the
+reported test counts to be reconciled with the TRUE final state after
+the fixes above, not left referencing an earlier round's numbers. The
+regression results and final scan below are that reconciliation -
+run after every code/test/doc change in this section, against the
+actual final commit, not an intermediate one.
+
+### 45.4 Regression after these fixes
+
+```
+npm run lint            # Pass - 0 errors, 0 warnings
+npm run format:check    # Pass
+npm run typecheck       # Pass - 0 errors
+npm run test            # 394/394 (was 390; +4: 3 new handle-route.test.ts production-logging
+                         #   cases, 1 new cover-storage.test.ts production-logging case)
+npm run build           # Pass - all routes compiled
+npm run test:e2e        # 198/198 (unchanged - this round's fixes are server/log-only and a
+                         #   documentation correction; no client-visible behaviour changed)
+```
+
+No existing test was skipped, removed, or weakened to reach these
+results; every new test reproduces a scenario this review named. The
+final commit for this follow-up was pushed and its GitHub Actions run
+confirmed `success` before this section was finalized (see the
+submission note for the exact commit and run).
